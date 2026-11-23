@@ -59,6 +59,10 @@ SUMMARY_MODEL = "claude-sonnet-5-5"
 # Sonnet 5.5 는 settings.json 의 top-level effortLevel 을 따르지 않으니 명시한다. 정리는 원문
 # 길이만큼 출력하는 작업이라 높은 effort 는 과하다. --disallowed-tools 가 가변 인자라 그 앞에 둔다.
 SUMMARY_EFFORT = "medium"
+# 헤드리스 호출에서는 사용자 훅을 끈다. 끄지 않으면 Stop 훅(문체 검사 등)이 요약의 굵은 소제목 ·
+# 줄표를 잡아 되돌려 보내고, 모델이 훅에 한 대답이 요약 대신 저장된다(2026-10-30 실측).
+# --settings 는 사용자 설정과 깊은 병합이라 이 키만 덮인다.
+NO_HOOKS = ["--settings", '{"disableAllHooks": true}']
 
 # 이 문구가 그대로 남아 있는 노트만 채운다.
 # 사람이 직접 쓴 요약은 절대 덮어쓰지 않는다.
@@ -495,7 +499,7 @@ def summarize_transcript(title: str, channel: str, duration: str,
         title=title, channel=channel, duration=duration, transcript=body)
 
     p = subprocess.run(
-        [CLAUDE_BIN, "-p", "--model", SUMMARY_MODEL, "--effort", SUMMARY_EFFORT,
+        [CLAUDE_BIN, "-p", "--model", SUMMARY_MODEL, "--effort", SUMMARY_EFFORT, *NO_HOOKS,
          "--disallowed-tools", "Bash", "Read", "Write", "Edit", "WebFetch", "WebSearch"],
         input=prompt, capture_output=True, text=True, timeout=SUMMARY_TIMEOUT,
     )
@@ -572,7 +576,7 @@ CLEAN_PROMPT = """\
 
 def call_claude(prompt: str, timeout: int) -> str:
     p = subprocess.run(
-        [CLAUDE_BIN, "-p", "--model", SUMMARY_MODEL, "--effort", SUMMARY_EFFORT,
+        [CLAUDE_BIN, "-p", "--model", SUMMARY_MODEL, "--effort", SUMMARY_EFFORT, *NO_HOOKS,
          "--disallowed-tools", "Bash", "Read", "Write", "Edit", "WebFetch", "WebSearch"],
         input=prompt, capture_output=True, text=True, timeout=timeout,
     )
@@ -758,15 +762,32 @@ def needs_clean(text: str) -> bool:
     return cm is None or cm.group(2).strip() == CLEAN_PLACEHOLDER
 
 
-def run_pass(vault_dir: Path, limit: int, dry_run: bool, label: str,
-             pending_of, filler) -> int:
+def select_notes(vault_dir: Path, only_ids: set[str] | None) -> list[Path]:
+    """
+    폴더의 노트를 이름순으로 돌려준다. only_ids 가 있으면 그 영상의 노트만.
+
+    링크 모드는 방금 받은 영상만 정리·요약해야 한다. 폴더 전체를 이름순으로 보면
+    파일명이 '업로드일_제목_ID.md' 라 새 영상이 대개 맨 뒤에 오고, 밀린 노트가
+    limit 개 이상인 폴더에서는 새 노트 대신 예전 노트가 처리된다(2026-11-23,
+    채널데브톡에서 예전 노트 20개가 처리되고 새 노트는 빠짐).
+    """
     notes = sorted(vault_dir.glob("*.md"))
+    if only_ids is not None:
+        suffixes = tuple(f"_{v}.md" for v in only_ids)
+        notes = [n for n in notes if n.name.endswith(suffixes)]
+    return notes
+
+
+def run_pass(vault_dir: Path, limit: int, dry_run: bool, label: str,
+             pending_of, filler, only_ids: set[str] | None = None) -> int:
+    notes = select_notes(vault_dir, only_ids)
+    scope = "받은 노트" if only_ids is not None else "노트"
     if not notes:
-        print(f"노트가 없습니다: {vault_dir}")
+        print(f"{scope}가 없습니다: {vault_dir}")
         return 1
 
     pending = [n for n in notes if pending_of(n.read_text(encoding="utf-8"))]
-    print(f"노트 {len(notes)}개 중 {label} 필요 {len(pending)}개")
+    print(f"{scope} {len(notes)}개 중 {label} 필요 {len(pending)}개")
     targets = pending[:limit]
 
     if dry_run:
@@ -801,14 +822,18 @@ def run_pass(vault_dir: Path, limit: int, dry_run: bool, label: str,
     return 0
 
 
-def clean_pass(vault_dir: Path, limit: int, dry_run: bool) -> int:
-    return run_pass(vault_dir, limit, dry_run, "정리", needs_clean, fill_clean)
+def clean_pass(vault_dir: Path, limit: int, dry_run: bool,
+               only_ids: set[str] | None = None) -> int:
+    return run_pass(vault_dir, limit, dry_run, "정리", needs_clean, fill_clean,
+                    only_ids)
 
 
-def summarize_pass(vault_dir: Path, limit: int, dry_run: bool) -> int:
-    notes = sorted(vault_dir.glob("*.md"))
+def summarize_pass(vault_dir: Path, limit: int, dry_run: bool,
+                   only_ids: set[str] | None = None) -> int:
+    notes = select_notes(vault_dir, only_ids)
+    scope = "받은 노트" if only_ids is not None else "노트"
     if not notes:
-        print(f"노트가 없습니다: {vault_dir}")
+        print(f"{scope}가 없습니다: {vault_dir}")
         return 1
 
     pending = []
@@ -817,7 +842,7 @@ def summarize_pass(vault_dir: Path, limit: int, dry_run: bool) -> int:
         if SUMMARY_PLACEHOLDER in head:
             pending.append(n)
 
-    print(f"노트 {len(notes)}개 중 요약 필요 {len(pending)}개")
+    print(f"{scope} {len(notes)}개 중 요약 필요 {len(pending)}개")
     targets = pending[:limit]
 
     if dry_run:
@@ -1087,6 +1112,8 @@ def main() -> int:
     cache = StateCache(args.reset_state)
     known_dir: Path | None = None
     ok = skipped = failed = already = 0
+    # 링크 모드의 정리·요약은 이 실행에서 받은(또는 이미 받아 둔) 영상만 대상으로 한다.
+    loaded_ids: set[str] = set()
 
     try:
         if args.url:
@@ -1149,6 +1176,8 @@ def main() -> int:
                     cache, args.all, known_dir,
                 )
                 print(msg)
+                if status in ("ok", "already"):
+                    loaded_ids.add(vid)
                 if status == "ok":
                     ok += 1
                 elif status == "already":
@@ -1185,12 +1214,15 @@ def main() -> int:
             return 0
         # 순서를 지킨다: 원문 → 정리 → 요약.
         # 요약은 정리본을 근거로 만들어야 하므로 정리가 먼저다.
+        # 링크 모드는 받은 영상의 노트만 처리한다(select_notes 참고).
+        # 채널 모드는 예전처럼 폴더 전체에서 밀린 노트를 limit 개까지 처리한다.
+        only = loaded_ids if args.url else None
         for d in cache.dirs:
             if d.is_dir():
                 print(f"\n── 정리: {d.name} ──")
-                clean_pass(d, args.limit, False)
+                clean_pass(d, args.limit, False, only)
                 print(f"\n── 요약: {d.name} ──")
-                summarize_pass(d, args.limit, False)
+                summarize_pass(d, args.limit, False, only)
     return 0
 
 
