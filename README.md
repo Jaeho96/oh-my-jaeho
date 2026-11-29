@@ -21,6 +21,7 @@ statusline/                 상태줄 등 낱개 파일 (config.toml 의 [[files
 hooks/                      훅 스크립트 (config.toml 의 [[files]] 로 ~/.claude/hooks 에 연결, Codex hooks.json 도 같은 자리를 부름)
 tools/sync.py               배포 도구 (Python 3.11+, 추가 설치 없음)
 tools/check_public.py       공개 전 검사 (개인·회사 정보, 토큰, 절대 경로)
+tools/claude_restart_all.py herdr pane에 떠 있는 Claude Code 세션을 같은 대화로 한꺼번에 다시 띄운다
 docs/                       설계 메모·로드맵
 ```
 
@@ -31,14 +32,17 @@ docs/                       설계 메모·로드맵
 | 스킬 | `session-handoff` | 다른 에이전트 세션(같은 맥의 Claude·Codex, 원격 맥)에 일을 맡기고 결과를 받는다. herdr는 초인종, 공유 위키 `raw/`는 우편함 |
 | 스킬 | `youtube-to-obsidian` | 유튜브 자막 → 옵시디언 노트(원문 → 정리본 → 요약) |
 | 스킬 | `collecting-zoom-clips` | Zoom Clips 공유 링크에서 녹취록·챕터·요약을 뽑아 볼트에 저장 |
+| 스킬 | `slack-paste` | Slack에 붙일 글을 HTML과 일반 텍스트로 함께 클립보드에 넣어, ⌘V 하면 글머리표·번호·코드·링크가 Slack 서식으로 들어가게 한다 (macOS) |
 | 스킬 | `grill` | 실행 전에 목표·요구사항·범위를 질문 라운드(번호 + 추천 답)로 다듬고, 합의 요약을 확인받은 뒤 시작한다. 큰 작업이면 먼저 한 줄로 제안만 한다 (Matt Pocock grilling 기반) |
 | 스킬 | `design-compare` | Claude Design 시안과 로컬 렌더를 대조해 미구현 차이만 골라 반영 |
 | 스킬 | `work-report` | 업무 현황판 기반 일보·주보와 놓친 일 점검 — **v0 뼈대**(실동작 본은 아직 로컬 비공개, 배포 목록에 없음) |
 | 규칙 | `vocabulary` · `verification` · `troubleshooting-log` · `writing` | 금지 단어, 작업 원칙과 완료 기준, 문제 해결 기록, 두괄식 쓰기 |
 | 규칙 | `korean-style` · `korean-style-toss` | 사람이 쓴 것처럼 읽히는 한국어 문체(빈 동사, 번역 투, 빈말, 확인한 만큼만 쓰기 등)와 토스 테크니컬 라이팅 가이드 예문. Codex 에는 훅으로 넣는다 |
+| 규칙 | `review-routing` · `pull-request` · `browser` | 독립 리뷰가 필요한지 정하는 기준, 내 계정으로 여는 PR 본문 양식, 브라우저 작업(로그인 계정 확인, 프로필 하나에 세션 하나, 탭 묶음 닫기) |
 | 파일 | `statusline/statusline.py` | Claude Code 상태줄 (`~/.claude/statusline.py`로 연결) |
 | 파일 | `hooks/korean_style_context.py` | Codex 세션과 하위 에이전트가 시작할 때 한국어 문체 지침을 넣는 훅 (`tools/korean_style_hooks.py` 로 등록) |
 | 파일 | `hooks/korean_style_guard.py` | 작업 끝(Stop)에 답 · .md 파일 · 커밋 메시지에서 한글에 붙은 굵게, 줄표, 쓰지 않는 단어, 손으로 쓴 한글 이스케이프, 커밋의 Claude 표기를 찾아 한 번 되돌리는 훅 (Claude · Codex 공용) |
+| 파일 | `hooks/pr_merge_linear_check.py` | `gh pr merge` 뒤에 그 PR에 이어진 Linear 이슈 상태를 읽으라고 알리는 훅. 막지 않고 알리기만 한다 (Claude · Codex 공용, `tools/pr_merge_hooks.py` 로 등록) |
 
 레포 밖에서 따로 설치해 쓰는 플러그인·스킬은 [docs/external.md](docs/external.md).
 
@@ -78,7 +82,7 @@ python3 tools/wiki_setup.py --repo <비공개 위키 저장소> --blocks --apply
 python3 tools/wiki_hooks.py --apply                                  # Claude settings.json · Codex hooks.json 에 훅 등록
 ```
 
-- `hooks/wiki_log_guard.py` — Stop 훅. 파일을 고쳤거나 도구를 여러 번 썼는데 위키 기록이 없으면 끝내지 말고 기록하라고 한 번 되돌려 보낸다. 이 세션이 쓴 기록의 파일명 시각이 저장 시각보다 늦어도(시각을 짐작한 것) 한 번 되돌려 보낸다. 예약 작업 세션·재진입·오류는 통과.
+- `hooks/wiki_log_guard.py` — Stop 훅. 파일을 고쳤거나 도구를 여러 번 썼는데 위키 기록이 없으면 끝내지 말고 기록하라고 한 번 되돌려 보낸다. 이 세션이 쓴 기록의 파일명 시각이 저장 시각보다 늦어도(시각을 짐작한 것) 한 번 되돌려 보낸다. 예약 작업 세션·재진입·오류와, 고친 파일이 개인 노트나 개인 작업 폴더뿐인 묶음은 통과(Claude Code 만). 앱의 작업 목록 도구는 파일 수정으로 세지 않는다. 위키 `personal/raw/` 에 쓴 개인 일 기록도 기록으로 센다.
 - `tools/wiki_sync.py --detach` — 세션 시작에 받고 작업 끝에 커밋·올린다. 충돌이면 멈추고 위키 폴더 `.sync-error` 에 남긴다. 올리기가 실패하면 5 · 20 · 60초 쉬며 다시 하고, GitHub 500 같은 일시 오류는 30분 넘게 막혔을 때만 알린다.
 - launchd·cron 은 쓰지 않는다. macOS 개인정보 보호가 백그라운드 작업의 `~/Documents` 접근을 막는다. 훅은 터미널 권한을 물려받는다.
 - Codex 는 새 훅을 처음 볼 때 신뢰(Trust) 승인을 한 번 묻는다.

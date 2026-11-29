@@ -12,8 +12,16 @@
   2026-10-23 점검에서 Claude Code 기록 108건 중 33건이 실제보다 최대 34분 늦은 이름이었다.
   지난번 확인 뒤에 쓴 기록 중 MAX_AGE 안에 저장된 것만 본다. 이미 올라가 링크가 걸린 옛 기록의 이름을 바꾸게 하면 안 된다.
 - 오류가 나면 언제나 통과시킨다. 훅 고장이 작업 종료를 막으면 안 된다.
+- 개인 작업 폴더(WIKI_GUARD_PERSONAL_DIRS) 안에서 연 세션은 통과시킨다(2026-11-19 사용자 지시).
+- 개인 일(이직 준비 · 개인 공부 · 사이드 프로젝트 · 생활)은 위키 personal/raw/ 에 기록한다(2026-11-29 사용자 지시,
+  그 전에는 기록하지 않았다). 되돌릴 때 그렇게 안내하고, personal/raw/ 에 쓴 기록도 기록으로 센다.
 - Claude Code 자동 메모리(~/.claude/projects/*/memory/)를 고친 것은 파일 수정으로 세지 않는다(도구 호출로만 센다).
   메모리만 고친 턴을 막아 사용자가 「Stop hook error」를 봤다(2026-11-06).
+- 데스크톱 앱의 작업 목록 도구(mcp__ccd_turn__*)는 파일 수정으로 세지 않는다. update_plan 의 「update」가 MCP 쓰기
+  이름에 걸려, 파일을 하나도 고치지 않은 턴까지 되돌렸다(2026-11-24).
+- 고친 파일이 개인 노트(WIKI_GUARD_PERSONAL_NOTES)나 개인 작업 폴더뿐인 묶음은 통과시킨다(2026-11-24 사용자 지시).
+  회사 일 노트(WIKI_GUARD_WORK_NOTES)는 개인 노트로 보지 않는다. 셸로 고친 것은 무엇을 고쳤는지 모르므로 개인
+  수정으로 세지 않고, 같은 묶음에 커밋 · 푸시 · PR 이 있으면 통과시키지 않는다. Claude Code 만 본다.
 - 기록을 셀 때 Write · Edit 와 MCP 는 경로 글자로, 셸은 시간으로 본다. 셸 호출이 시작해서 결과가 돌아오기까지
   raw/ 기록 파일이 바뀌었고 명령에 raw 라는 낱말이 있으면 그 호출이 쓴 기록이다. 경로를 변수로 조립해도 센다.
   예전에는 셸 명령에 "LLM Wiki/raw/" 가 글자 그대로 있어야만 세서, 같은 일로 다섯 번 잘못 막았다
@@ -22,6 +30,9 @@
 환경 변수: WIKI_RAW_DIR(기본 ~/Documents/Obsidian Vault/LLM Wiki/raw) · WIKI_GUARD_MIN_CALLS(기본 20)
           · WIKI_GUARD_STATE(기본 ~/.omj/wiki-guard.json) · WIKI_GUARD_AHEAD_SEC(기본 120) · WIKI_GUARD_MAX_AGE_SEC(기본 1800)
           · WIKI_GUARD_WINDOW_SLACK_SEC(기본 2, 셸 호출 시간 앞뒤 여유)
+          · WIKI_GUARD_PERSONAL_DIRS(기본 ~/Documents/workspace:~/JaehoDocuments, 콜론으로 구분)
+          · WIKI_GUARD_PERSONAL_NOTES(기본 ~/Documents/Obsidian Vault/나의 지식그래프, 콜론으로 구분)
+          · WIKI_GUARD_WORK_NOTES(기본 회사일, 개인 노트 폴더 바로 아래에서 이 낱말로 시작하는 폴더는 회사 일)
 Python 3.9 에서도 돈다(데스크톱 앱이 시스템 python3 로 훅을 부를 수 있다).
 """
 import datetime
@@ -29,6 +40,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 
 RAW_DIR = os.path.expanduser(os.environ.get("WIKI_RAW_DIR", "~/Documents/Obsidian Vault/LLM Wiki/raw"))
 RAW_MARK = os.path.basename(os.path.dirname(RAW_DIR.rstrip("/"))) + "/" + os.path.basename(RAW_DIR.rstrip("/")) + "/"
@@ -37,6 +49,13 @@ STATE = os.path.expanduser(os.environ.get("WIKI_GUARD_STATE", "~/.omj/wiki-guard
 AHEAD_SEC = int(os.environ.get("WIKI_GUARD_AHEAD_SEC", "120"))
 MAX_AGE = int(os.environ.get("WIKI_GUARD_MAX_AGE_SEC", "1800"))
 RAW_NAME = re.compile(re.escape(RAW_MARK) + r"(\d{8}T\d{6}-[^/\"'\s\\]+?\.md)")
+# 개인 일 기록 자리(2026-11-29). 위키 안 personal/raw/ 에 쓴 기록도 기록으로 센다.
+PERSONAL_RAW_DIR = os.path.join(os.path.dirname(RAW_DIR.rstrip("/")), "personal", "raw")
+PERSONAL_RAW_MARK = "personal/raw/"
+
+
+def is_record(text):
+    return RAW_MARK in text or PERSONAL_RAW_MARK in text
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 MCP_WRITE = re.compile(r"(create|update|save|delete|send|publish|execute|move|upload|archive|trash|share|write|patch)", re.I)
 SHELL_WRITE = re.compile(r"(>|\btee\b|\*\*\* (Add|Update) File|writeFile|write_text|\bcp\b|\bmv\b)")
@@ -57,6 +76,42 @@ RAW_FILE = re.compile(r"^\d{8}T\d{6}-.+\.md$")
 MEMORY_PATH = re.compile(r"/\.claude/projects/[^/]+/memory/")
 RAW_WORD = re.compile(r"\braw\b")
 WINDOW_SLACK = float(os.environ.get("WIKI_GUARD_WINDOW_SLACK_SEC", "2"))
+TASK_TOOL = re.compile(r"^mcp__ccd_turn__")          # 앱 화면의 작업 목록 · 마무리 상자. 파일을 고치지 않는다
+PUBLISH = re.compile(r"\bgit\b[^\n;&|]*\b(commit|push)\b|\bgh\s+pr\s+(create|merge)\b")
+
+
+def real(path):
+    """견줄 수 있는 절대 경로. 한글 파일 이름은 자모가 풀린 꼴(NFD)로 올 때가 있어 합친 꼴로 맞춘다."""
+    return unicodedata.normalize("NFC", os.path.realpath(os.path.expanduser(path)))
+
+
+def dirs(name, default):
+    return [real(p) for p in os.environ.get(name, default).split(":") if p.strip()]
+
+
+PERSONAL_DIRS = dirs("WIKI_GUARD_PERSONAL_DIRS", "~/Documents/workspace:~/JaehoDocuments")
+PERSONAL_NOTES = dirs("WIKI_GUARD_PERSONAL_NOTES", "~/Documents/Obsidian Vault/나의 지식그래프")
+WORK_NOTES = unicodedata.normalize("NFC", os.environ.get("WIKI_GUARD_WORK_NOTES", "회사일"))
+
+
+def inside(path, folders):
+    return any(path == d or path.startswith(d + os.sep) for d in folders)
+
+
+def personal_session(cwd):
+    """개인 작업 폴더 안에서 연 세션인가."""
+    return bool(cwd) and inside(real(cwd), PERSONAL_DIRS)
+
+
+def personal_file(path):
+    """개인 노트나 개인 작업 폴더의 파일인가. 상대 경로는 어디를 가리키는지 모르므로 아니라고 본다."""
+    if not os.path.isabs(os.path.expanduser(path or "")):
+        return False
+    here = real(path)
+    for d in PERSONAL_NOTES:
+        if here.startswith(d + os.sep):
+            return not (WORK_NOTES and here[len(d) + 1:].startswith(WORK_NOTES))
+    return inside(here, PERSONAL_DIRS)
 
 
 def claude_stop_review(lines):
@@ -97,17 +152,18 @@ def epoch(d):
 
 
 def recent_raw(since):
-    """since(epoch 초) 뒤에 바뀐 raw 기록의 (파일명, 저장 시각)."""
+    """since(epoch 초) 뒤에 바뀐 raw · personal/raw 기록의 (파일명, 저장 시각)."""
     found = []
-    try:
-        with os.scandir(RAW_DIR) as it:
-            for e in it:
-                if RAW_FILE.match(e.name):
-                    m = e.stat().st_mtime
-                    if m >= since:
-                        found.append((e.name, m))
-    except OSError:
-        pass
+    for folder in (RAW_DIR, PERSONAL_RAW_DIR):
+        try:
+            with os.scandir(folder) as it:
+                for e in it:
+                    if RAW_FILE.match(e.name):
+                        m = e.stat().st_mtime
+                        if m >= since:
+                            found.append((e.name, m))
+        except OSError:
+            pass
     return found
 
 
@@ -133,7 +189,10 @@ def by_time(events, shells, ended):
 
 
 def claude_events(lines):
-    """(줄 번호, 종류, 수정 여부, 시간으로 찾은 기록 이름) — 종류는 call · raw · scheduled."""
+    """(줄 번호, 종류, 수정 여부, 시간으로 찾은 기록 이름) — 종류는 call · raw · scheduled · personal · publish.
+
+    personal 은 개인 파일 수정, publish 는 커밋 · 푸시 · PR 이 든 셸 호출이다. 둘 다 도구 호출로 센다.
+    """
     events, shells, ended = [], {}, {}
     first_prompt = True
     for n, line in enumerate(lines):
@@ -162,21 +221,23 @@ def claude_events(lines):
             blob = json.dumps(inp, ensure_ascii=False)
             if name in EDIT_TOOLS:
                 path = inp.get("file_path") or inp.get("notebook_path") or ""
-                if RAW_MARK in path:
+                if is_record(path):
                     events.append((n, "raw", True, ()))
+                elif personal_file(path):
+                    events.append((n, "personal", False, ()))
                 else:
                     events.append((n, "call", not MEMORY_PATH.search(path), ()))
             elif name == "Bash":
                 cmd = inp.get("command", "")
-                if RAW_MARK in cmd and SHELL_WRITE.search(cmd):
+                if is_record(cmd) and SHELL_WRITE.search(cmd):
                     events.append((n, "raw", False, ()))
                 else:
-                    events.append((n, "call", False, ()))
+                    events.append((n, "publish" if PUBLISH.search(cmd) else "call", False, ()))
                     if RAW_WORD.search(cmd) and item.get("id"):
                         shells[len(events) - 1] = (item["id"], epoch(d))
             elif name.startswith("mcp__"):
-                write = bool(MCP_WRITE.search(name.split("__")[-1]))
-                events.append((n, ("raw" if write and RAW_MARK in blob else "call"), write, ()))
+                write = bool(MCP_WRITE.search(name.split("__")[-1])) and not TASK_TOOL.match(name)
+                events.append((n, ("raw" if write and is_record(blob) else "call"), write, ()))
             else:
                 events.append((n, "call", False, ()))
     return by_time(events, shells, ended)
@@ -199,7 +260,7 @@ def codex_events(lines):
         if p.get("type") not in ("custom_tool_call", "function_call"):
             continue
         text = str(p.get("input") or p.get("arguments") or "")
-        if RAW_MARK in text and SHELL_WRITE.search(text):
+        if is_record(text) and SHELL_WRITE.search(text):
             events.append((n, "raw", False, ()))
         else:
             events.append((n, "call", bool(CODEX_EDIT.search(text)) or p.get("name") == "apply_patch", ()))
@@ -209,15 +270,18 @@ def codex_events(lines):
 
 
 def decide(events, start):
-    """끝내도 되는가. start 는 지난번에 물어본 줄 — 그 뒤 일만 센다."""
+    """(막을지, 호출 수, 수정 수, 개인 파일만 고쳤는지). start 는 지난번에 묶음을 끊은 줄 — 그 뒤 일만 센다."""
     events = list(events)
     if any(k == "scheduled" for _, k, _, _ in events):
-        return False, 0, 0
+        return False, 0, 0, False
     last_raw = max([n for n, k, _, _ in events if k == "raw"] or [-1])
     begin = max(last_raw, start)
-    calls = [m for n, k, m, _ in events if k == "call" and n > begin]
-    edits = sum(1 for m in calls if m)
-    return (edits >= 1 or len(calls) >= MIN_CALLS), len(calls), edits
+    batch = [(k, m) for n, k, m, _ in events if k in ("call", "personal", "publish") and n > begin]
+    kinds = {k for k, _ in batch}
+    edits = sum(1 for _, m in batch if m)
+    if "personal" in kinds and "publish" not in kinds and not edits:    # 고친 것이 개인 파일뿐이다
+        return False, len(batch), 0, True
+    return (edits >= 1 or len(batch) >= MIN_CALLS), len(batch), edits, False
 
 
 def ahead_names(events, lines, after):
@@ -266,7 +330,8 @@ def reason(calls, edits):
         "task_id · project · status(completed/progress/blocked) · 한 일 · 바꾼 파일 · 검증(실행하지 않은 것은 미실행) · 다음 단계 · 출처. "
         "저장한 뒤 다시 읽어 확인하고, 최종 답에 파일 이름을 한 줄로 적어라. "
         "기록할 만한 작업이 아니었으면(단순 조회·질문 답) 기록하지 말고 그 이유를 한 줄로 말한 뒤 끝내라. "
-        "이 확인은 같은 작업 묶음에 한 번만 한다." % (calls, edits, RAW_DIR)
+        "개인 일(이직 준비 · 개인 공부 · 사이드 프로젝트 · 생활)이었으면 raw/ 대신 %s 에 같은 형식으로 남겨라. "
+        "이 확인은 같은 작업 묶음에 한 번만 한다." % (calls, edits, RAW_DIR, PERSONAL_RAW_DIR)
     )
 
 
@@ -282,6 +347,8 @@ def main():
     data = json.loads(sys.stdin.read() or "{}")
     if data.get("stop_hook_active"):
         return {}
+    if personal_session(data.get("cwd")):
+        return {}
     path = data.get("transcript_path")
     if not path or not os.path.isfile(path):
         return {}
@@ -293,13 +360,15 @@ def main():
     key = data.get("session_id") or path
     state = load_state()
     events = list((codex_events if codex else claude_events)(lines))
-    block, calls, edits = decide(events, state.get(key, -1))
+    block, calls, edits, personal = decide(events, state.get(key, -1))
     after = state.get(key + "#ahead", -1)
     if not isinstance(after, int):                    # 첫 판이 남긴 목록 — 지금부터 본다
         after = len(lines) - 1
     ahead = ahead_names(events, lines, after)
     state[key + "#ahead"] = len(lines) - 1            # 다음에는 이 뒤에 쓴 기록만 본다
     reasons = []
+    if personal:                                      # 묶음을 끊는다 — 다음 턴의 회사 일까지 개인 일로 넘기지 않게
+        state[key] = len(lines) - 1
     if block:
         state[key] = len(lines) - 1
         reasons.append(reason(calls, edits))
