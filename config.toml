@@ -11,6 +11,7 @@ items = [
   "session-handoff",
   "youtube-to-obsidian",
   "collecting-zoom-clips",
+  "slack-paste",
   "grill",
   # Claude 에서는 settings.json skillOverrides 로 꺼 둔 스킬이다. Codex 는 그 설정을 모르니 Codex 에는 배포하지 않는다.
   { name = "design-compare", platforms = ["claude"] },
@@ -19,7 +20,7 @@ items = [
 [rules]
 # 공유 위키 규칙은 여기 두지 않는다. 연결 지점은 ~/.claude/CLAUDE.md · ~/.codex/AGENTS.md 의
 # SHARED-LLM-WIKI 블록이다(위키 README 의 설치·되돌리기 절차가 이 블록 기준).
-items = ["vocabulary", "verification", "troubleshooting-log", "writing", "korean-style", "korean-style-toss"]
+items = ["vocabulary", "verification", "troubleshooting-log", "writing", "korean-style", "korean-style-toss", "review-routing", "pull-request", "browser"]
 platforms = ["claude"]
 
 # 낱개 파일. settings.json 이 가리키는 자리에 링크를 건다.
@@ -45,3 +46,8 @@ dest = "~/.claude/hooks/korean_style_context.py"
 [[files]]
 src = "hooks/korean_style_guard.py"
 dest = "~/.claude/hooks/korean_style_guard.py"
+
+# gh pr merge 뒤 Linear 이슈 상태를 읽으라고 알리는 PostToolUse 훅. Claude settings.json · Codex hooks.json 이 이 자리를 부른다(tools/pr_merge_hooks.py 로 등록) (2026-11-17)
+[[files]]
+src = "hooks/pr_merge_linear_check.py"
+dest = "~/.claude/hooks/pr_merge_linear_check.py"
