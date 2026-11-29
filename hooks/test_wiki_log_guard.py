@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import unittest
 from pathlib import Path
 
@@ -89,6 +90,75 @@ class GuardTests(unittest.TestCase):
     def test_memory_write_with_real_edit_still_blocks(self):
         mem = os.path.expanduser("~/.claude/projects/-repo/memory/feedback-x.md")
         rows = self.edits() + [claude_line("tool", name="Write", input={"file_path": mem})]
+        self.assertEqual(self.run_hook(rows).get("decision"), "block")
+
+    def note(self, rel):
+        return str(self.dir / "Documents/Obsidian Vault/나의 지식그래프" / rel)
+
+    def wrote(self, path, name="Write"):
+        return claude_line("tool", name=name, input={"file_path": path})
+
+    def plan(self):
+        return claude_line("tool", name="mcp__ccd_turn__update_plan", input={"items": []})
+
+    def test_task_list_is_not_an_edit(self):
+        # 2026-11-24: 작업 목록 도구 이름의 update 를 파일 수정으로 세어 아무것도 안 고친 턴을 막았다
+        rows = [claude_line("prompt", text="정리해줘"), self.plan(), self.plan(), claude_line("tool", name="Read", input={"file_path": "/a"})]
+        self.assertEqual(self.run_hook(rows), {})
+
+    def test_other_mcp_write_still_blocks(self):
+        rows = [claude_line("prompt", text="보내줘"), self.plan(), claude_line("tool", name="mcp__linear__save_issue", input={"title": "x"})]
+        self.assertEqual(self.run_hook(rows).get("decision"), "block")
+
+    def test_personal_note_only_passes_even_when_long(self):
+        rows = [claude_line("prompt", text="정리해줘"), self.plan(), self.wrote(self.note("기술지식/a.md"))]
+        rows += [claude_line("tool", name="Read", input={"file_path": "/a"})] * 30
+        self.assertEqual(self.run_hook(rows), {})
+
+    def test_personal_note_path_in_decomposed_hangul_passes(self):
+        rows = [claude_line("prompt", text="정리해줘"), self.wrote(unicodedata.normalize("NFD", self.note("기술지식/a.md")))]
+        self.assertEqual(self.run_hook(rows), {})
+
+    def test_personal_folder_file_passes(self):
+        rows = [claude_line("prompt", text="적어줘"), self.wrote(str(self.dir / "JaehoDocuments/personal-log/a.md"))]
+        self.assertEqual(self.run_hook(rows), {})
+
+    def test_personal_note_with_work_edit_blocks(self):
+        rows = self.edits() + [self.wrote(self.note("기술지식/a.md"))]
+        self.assertEqual(self.run_hook(rows).get("decision"), "block")
+
+    def test_work_note_inside_personal_vault_blocks(self):
+        rows = [claude_line("prompt", text="정리해줘"), self.wrote(self.note("회사일(가나상사)/a.md"))]
+        self.assertEqual(self.run_hook(rows).get("decision"), "block")
+
+    def test_other_vault_folder_blocks(self):
+        rows = [claude_line("prompt", text="정리해줘"), self.wrote(str(self.dir / "Documents/Obsidian Vault/업무기록/a.md"))]
+        self.assertEqual(self.run_hook(rows).get("decision"), "block")
+
+    def test_folder_with_same_prefix_is_not_personal(self):
+        rows = [claude_line("prompt", text="정리해줘"), self.wrote(self.note("").rstrip("/") + "-회사/a.md")]
+        self.assertEqual(self.run_hook(rows).get("decision"), "block")
+
+    def test_personal_note_escaping_by_dotdot_blocks(self):
+        rows = [claude_line("prompt", text="고쳐줘"), self.wrote(self.note("../업무기록/a.md"))]
+        self.assertEqual(self.run_hook(rows).get("decision"), "block")
+
+    def test_personal_note_with_commit_and_many_calls_blocks(self):
+        rows = [claude_line("prompt", text="고쳐줘"), self.wrote(self.note("기술지식/a.md")),
+                claude_line("tool", name="Bash", input={"command": "cd /repo && git commit -m x"})]
+        rows += [claude_line("tool", name="Read", input={"file_path": "/a"})] * 20
+        self.assertEqual(self.run_hook(rows).get("decision"), "block")
+
+    def test_work_after_passed_personal_batch_still_blocks(self):
+        rows = [claude_line("prompt", text="정리해줘"), self.wrote(self.note("기술지식/a.md"))]
+        self.assertEqual(self.run_hook(rows), {})
+        self.assertEqual(self.run_hook(rows + self.edits()).get("decision"), "block")
+
+    def test_research_after_passed_personal_batch_is_asked(self):
+        # 개인 묶음을 통과시킨 뒤의 조회는 새 묶음으로 센다
+        rows = [claude_line("prompt", text="정리해줘"), self.wrote(self.note("기술지식/a.md"))]
+        self.assertEqual(self.run_hook(rows), {})
+        rows += [claude_line("prompt", text="조사해줘")] + [claude_line("tool", name="Read", input={"file_path": "/a"})] * 20
         self.assertEqual(self.run_hook(rows).get("decision"), "block")
 
     def test_heredoc_log_counts(self):
@@ -239,6 +309,17 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(out.get("decision"), "block")
         self.assertIn("파일명 시각", out["reason"])
         self.assertNotIn("기록이 아직 없다", out["reason"])
+
+    def test_personal_raw_log_counts_as_log(self):
+        # 2026-11-29: 개인 일은 위키 personal/raw/ 에 남기기로 했다
+        personal_raw = os.path.expanduser("~/Documents/Obsidian Vault/LLM Wiki/personal/raw/x.md")
+        rows = self.edits() + [claude_line("tool", name="Write", input={"file_path": personal_raw})]
+        self.assertEqual(self.run_hook(rows), {})
+
+    def test_block_reason_points_personal_work_to_personal_raw(self):
+        out = self.run_hook(self.edits())
+        self.assertIn("personal/raw", out["reason"])
+        self.assertNotIn("기록하지 않음", out["reason"])
 
     def test_broken_input_passes(self):
         p = subprocess.run([sys.executable, str(HERE / "wiki_log_guard.py")], env=self.env, capture_output=True, text=True,
