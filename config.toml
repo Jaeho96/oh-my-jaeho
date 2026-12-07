@@ -23,6 +23,7 @@ items = [
 # 공유 위키 규칙은 여기 두지 않는다. 연결 지점은 ~/.claude/CLAUDE.md · ~/.codex/AGENTS.md 의
 # SHARED-LLM-WIKI 블록이다(위키 README 의 설치·되돌리기 절차가 이 블록 기준).
 items = ["vocabulary", "verification", "troubleshooting-log", "writing", "korean-style", "korean-style-toss", "review-routing", "pull-request", "browser"]
+# Codex 는 ~/.claude/rules 를 모른다. 이 목록의 본문은 hooks/korean_style_context.py 가 Codex 세션 시작 때 넣는다(목록이 바뀌면 그 훅의 FILES 도 같이 고친다. 시험이 맞춰 본다).
 platforms = ["claude"]
 
 # 낱개 파일. settings.json 이 가리키는 자리에 링크를 건다.

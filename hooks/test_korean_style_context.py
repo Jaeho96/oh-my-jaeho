@@ -24,6 +24,13 @@ def rollout(directory, name, originator):
     return json.dumps({"hook_event_name": "SessionStart", "source": "startup", "transcript_path": str(path)})
 
 
+def rule_items():
+    """config.toml [rules] items. 시험은 3.11 이상에서 돌아 tomllib 를 쓴다(훅 자체는 3.9 에서도 돈다)."""
+    import tomllib
+    with open(HERE.parent / "config.toml", "rb") as f:
+        return tomllib.load(f)["rules"]["items"]
+
+
 class KoreanStyleHookTests(unittest.TestCase):
     def test_skips_session_started_by_claude_code(self):
         with tempfile.TemporaryDirectory() as d:
@@ -34,12 +41,20 @@ class KoreanStyleHookTests(unittest.TestCase):
             code, out = run(HOOK, stdin=json.dumps({"transcript_path": str(Path(d) / "none.jsonl")}))
             self.assertIn("# 한국어로 쓰기", out)                       # rollout 이 없으면 넣는다
 
-    def test_prints_both_rule_files(self):
+    def test_prints_all_rule_files(self):
         code, out = run(HOOK)
         self.assertEqual(code, 0)
-        self.assertTrue(out.startswith("아래는 사용자가 정한 한국어 문체 지침이다."))
+        self.assertTrue(out.startswith("아래는 사용자가 정한 공통 작업 규칙과 한국어 문체 지침이다."))
+        for name in rule_items():
+            self.assertIn("[rules/%s.md]" % name, out)
         self.assertIn("# 한국어로 쓰기", out)
         self.assertIn("# 토스 테크니컬 라이팅 가이드", out)
+        self.assertNotIn("지침이 길어서 여기서 잘랐다", out)        # 기본 한도 안에 다 들어간다
+
+    def test_files_match_config_rules(self):
+        sys.path.insert(0, str(HERE))
+        import korean_style_context as hook
+        self.assertEqual(sorted(n[:-3] for n in hook.FILES), sorted(rule_items()))
 
     def test_follows_symlink_to_repo(self):
         with tempfile.TemporaryDirectory() as d:

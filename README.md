@@ -39,10 +39,10 @@ docs/                       설계 메모·로드맵
 | 스킬 | `design-compare` | Claude Design 시안과 로컬 렌더를 대조해 미구현 차이만 골라 반영 |
 | 스킬 | `work-report` | 업무 현황판 기반 일보·주보와 놓친 일 점검 — **v0 뼈대**(실동작 본은 아직 로컬 비공개, 배포 목록에 없음) |
 | 규칙 | `vocabulary` · `verification` · `troubleshooting-log` · `writing` | 금지 단어, 작업 원칙과 완료 기준, 문제 해결 기록, 두괄식 쓰기 |
-| 규칙 | `korean-style` · `korean-style-toss` | 사람이 쓴 것처럼 읽히는 한국어 문체(빈 동사, 번역 투, 빈말, 확인한 만큼만 쓰기 등)와 토스 테크니컬 라이팅 가이드 예문. Codex 에는 훅으로 넣는다 |
+| 규칙 | `korean-style` · `korean-style-toss` | 사람이 쓴 것처럼 읽히는 한국어 문체(빈 동사, 번역 투, 빈말, 확인한 만큼만 쓰기 등)와 토스 테크니컬 라이팅 가이드 예문. Codex 에는 다른 규칙과 함께 훅으로 넣는다 |
 | 규칙 | `review-routing` · `pull-request` · `browser` | 독립 리뷰가 필요한지 정하는 기준, 내 계정으로 여는 PR 본문 양식, 브라우저 작업(로그인 계정 확인, 프로필 하나에 세션 하나, 탭 묶음 닫기) |
 | 파일 | `statusline/statusline.py` | Claude Code 상태줄 (`~/.claude/statusline.py`로 연결) |
-| 파일 | `hooks/korean_style_context.py` | Codex 세션과 하위 에이전트가 시작할 때 한국어 문체 지침을 넣는 훅 (`tools/korean_style_hooks.py` 로 등록) |
+| 파일 | `hooks/korean_style_context.py` | Codex 세션과 하위 에이전트가 시작할 때 `rules/` 의 공통 규칙 전부(문체 · 검증 · 리뷰 판정 · 브라우저 등)를 넣는 훅 (`tools/korean_style_hooks.py` 로 등록) |
 | 파일 | `hooks/korean_style_guard.py` | 작업 끝(Stop)에 답 · .md 파일 · 커밋 메시지에서 한글에 붙은 굵게, 줄표, 쓰지 않는 단어, 부분을 뜻하는 "절", 손으로 쓴 한글 이스케이프, 커밋의 Claude 표기를 찾아 한 번 되돌리는 훅 (Claude · Codex 공용) |
 | 파일 | `hooks/pr_merge_linear_check.py` | `gh pr merge` 뒤에 그 PR에 이어진 Linear 이슈 상태를 읽으라고 알리는 훅. 막지 않고 알리기만 한다 (Claude · Codex 공용, `tools/pr_merge_hooks.py` 로 등록) |
 
@@ -63,7 +63,7 @@ git config core.hooksPath .githooks   # 커밋 전 공개 검사 켜기 (처음 
 
 ### 한국어 문체 지침을 Codex 에도 넣기
 
-Claude Code 는 `sync.py --apply` 로 연결한 `~/.claude/rules/korean-style*.md` 를 읽는다(일반 하위 에이전트도 받는다). Codex 는 그 폴더를 모르니 훅으로 넣는다. 기계로 판정할 수 있는 위반은 둘 다 Stop 훅(`korean_style_guard.py`)이 잡는다.
+Claude Code 는 `sync.py --apply` 로 연결한 `~/.claude/rules/*.md` 를 읽는다(일반 하위 에이전트도 받는다). Codex 는 그 폴더를 모르니 훅이 `config.toml` [rules] 의 규칙 전부를 세션 시작 때 넣는다(2026-12-07부터. 그 전에는 문체 두 파일만 넣었다). 기계로 판정할 수 있는 위반은 둘 다 Stop 훅(`korean_style_guard.py`)이 잡는다.
 
 ```bash
 python3 tools/korean_style_hooks.py            # 미리보기
