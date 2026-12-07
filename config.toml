@@ -15,8 +15,7 @@ items = [
   "slack-paste",
   "grill",
   "lens",
-  # Claude 에서는 settings.json skillOverrides 로 꺼 둔 스킬이다. Codex 는 그 설정을 모르니 Codex 에는 배포하지 않는다.
-  { name = "design-compare", platforms = ["claude"] },
+  # design-compare 는 꺼 둔 채 쓰지 않아 배포에서 뺐다(2026-12-07). 원본은 skills/design-compare 에 남긴다.
 ]
 
 [rules]

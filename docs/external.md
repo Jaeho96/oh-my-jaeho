@@ -12,12 +12,12 @@
 ## 다른 사람이 만든 스킬
 | 스킬 | 위치 | 비고 |
 |---|---|---|
-| find-skills | `~/.agents/skills` (Claude 쪽은 링크) | 스킬 찾기·설치 |
+| find-skills | 걷어냄(2026-12-07) | 스킬 찾기·설치 |
 | orchestration | `~/.agents/skills` | Orca 다중 에이전트 조율 |
 | reverse-engineer-anything | `~/.agents/skills` | REA |
-| Cloudflare 스킬 묶음 (agents-sdk, wrangler, durable-objects 등) | `~/.claude/skills`, `~/.codex/skills` | Cloudflare 공식 |
+| Cloudflare 스킬 묶음 (agents-sdk, wrangler, durable-objects 등) | 걷어냄(2026-12-07) | Cloudflare 공식 |
 
-Claude 에서 꺼 둔 스킬(`~/.claude/settings.json` 의 `skillOverrides: off`): Cloudflare 묶음, find-skills, collecting-loopers-rt, design-compare. 꺼 둔 스킬은 Codex 에도 배포하지 않는다(Codex 는 이 설정을 모른다).
+Cloudflare 묶음, find-skills, collecting-loopers-rt, design-compare 는 Claude 에서 꺼 둔 채 쓰지 않아 2026-12-07에 `~/.claude/skills` · `~/.codex/skills` · `~/.agents/skills` 에서 걷어냈다(백업: `~/.claude/backups/unused-skills-20261207T171909/`). `skillOverrides` 도 지웠다.
 
 ## 도구
 - herdr — 터미널 작업 공간, 세션 간 요청(`session-handoff` 스킬)
