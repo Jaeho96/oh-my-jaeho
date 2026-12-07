@@ -10,6 +10,7 @@ platforms = ["claude", "codex"]
 items = [
   "session-handoff",
   "youtube-to-obsidian",
+  "vault-link",
   "collecting-zoom-clips",
   "slack-paste",
   "grill",

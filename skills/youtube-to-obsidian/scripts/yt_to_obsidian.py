@@ -1055,6 +1055,8 @@ def main() -> int:
     ap.add_argument("--no-summarize", dest="and_summarize", action="store_false",
                     help="적재만 하고 정리·요약은 건너뛴다 "
                          "(대량 적재처럼 비용을 나중에 결정하고 싶을 때)")
+    ap.add_argument("--no-link", dest="link", action="store_false",
+                    help="요약 뒤 개념 노드 연결(vault_link)을 건너뛴다")
     ap.add_argument("--limit", type=int, default=DEFAULT_LIMIT)
     ap.add_argument("--all", action="store_true",
                     help="이미 처리한 것도 다시 처리 (기록은 보존)")
@@ -1223,7 +1225,29 @@ def main() -> int:
                 clean_pass(d, args.limit, False, only)
                 print(f"\n── 요약: {d.name} ──")
                 summarize_pass(d, args.limit, False, only)
+        # 원문 → 정리 → 요약 → 개념 노드 연결. 연결은 요약을 근거로 하므로 맨 끝이다.
+        if args.link and loaded_ids:
+            link_notes([p for d in cache.dirs if d.is_dir() for p in d.glob("*.md")
+                        if any(p.stem.endswith("_" + v) for v in loaded_ids)])
+    elif args.link and loaded_ids:
+        print("\n(정리 · 요약을 건너뛰어 개념 노드 연결도 건너뜁니다. 나중에 vault_link.py 로 이을 수 있습니다)")
     return 0
+
+
+# 공통 연결 단계(skills/vault-link). 모든 인제스트 끝에서 같은 스크립트를 부른다.
+VAULT_LINK = Path(__file__).resolve().parents[2] / "vault-link" / "scripts" / "vault_link.py"
+
+
+def link_notes(paths: list[Path]) -> None:
+    if not paths:
+        return
+    if not VAULT_LINK.exists():
+        print(f"⚠️  vault_link.py 가 없어 개념 노드 연결을 건너뜁니다: {VAULT_LINK}")
+        return
+    print(f"\n── 개념 노드 연결: {len(paths)}개 ──", flush=True)
+    r = subprocess.run([sys.executable, str(VAULT_LINK), *map(str, paths)])
+    if r.returncode not in (0, 2):
+        print(f"⚠️  개념 노드 연결이 실패했습니다 (exit {r.returncode}). 노트 적재는 끝났습니다.")
 
 
 if __name__ == "__main__":
