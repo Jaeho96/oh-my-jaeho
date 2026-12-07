@@ -41,7 +41,7 @@ docs/                       설계 메모·로드맵
 | 규칙 | `review-routing` · `pull-request` · `browser` | 독립 리뷰가 필요한지 정하는 기준, 내 계정으로 여는 PR 본문 양식, 브라우저 작업(로그인 계정 확인, 프로필 하나에 세션 하나, 탭 묶음 닫기) |
 | 파일 | `statusline/statusline.py` | Claude Code 상태줄 (`~/.claude/statusline.py`로 연결) |
 | 파일 | `hooks/korean_style_context.py` | Codex 세션과 하위 에이전트가 시작할 때 한국어 문체 지침을 넣는 훅 (`tools/korean_style_hooks.py` 로 등록) |
-| 파일 | `hooks/korean_style_guard.py` | 작업 끝(Stop)에 답 · .md 파일 · 커밋 메시지에서 한글에 붙은 굵게, 줄표, 쓰지 않는 단어, 손으로 쓴 한글 이스케이프, 커밋의 Claude 표기를 찾아 한 번 되돌리는 훅 (Claude · Codex 공용) |
+| 파일 | `hooks/korean_style_guard.py` | 작업 끝(Stop)에 답 · .md 파일 · 커밋 메시지에서 한글에 붙은 굵게, 줄표, 쓰지 않는 단어, 부분을 뜻하는 "절", 손으로 쓴 한글 이스케이프, 커밋의 Claude 표기를 찾아 한 번 되돌리는 훅 (Claude · Codex 공용) |
 | 파일 | `hooks/pr_merge_linear_check.py` | `gh pr merge` 뒤에 그 PR에 이어진 Linear 이슈 상태를 읽으라고 알리는 훅. 막지 않고 알리기만 한다 (Claude · Codex 공용, `tools/pr_merge_hooks.py` 로 등록) |
 
 레포 밖에서 따로 설치해 쓰는 플러그인·스킬은 [docs/external.md](docs/external.md).
