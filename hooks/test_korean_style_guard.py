@@ -8,7 +8,19 @@ import unittest
 from pathlib import Path
 
 HOOK = Path(__file__).resolve().parent / "korean_style_guard.py"
+sys.path.insert(0, str(HOOK.parent))
+import korean_style_guard as guard  # noqa: E402  정규식을 바로 시험한다
+
 DASH = "—"
+# 화면 · 문서의 한 부분을 뜻하는 "절"(2026-12-04 재호님 지적). 잡을 것과 넘길 것
+JEOL_CATCH = ["재무 절을 고쳤다", "3절에 적었다", "이 절은 짧다", "각 절의 첫 문장", "다음 절로 넘긴다", "절마다 표를 둔다",
+              "절 이름을 바꾼다", "절 1 ~ 8 을 본다", "제3절", "3.2절 참고", "1 ~ 8절", "재무 절", "FlowScore 절에서는",
+              "- 절마다 결론", "앞 절과 같다", "PR 한계 절 첫 줄", "명세 7절 3번", "절별로 나눈다", "절 제목",
+              "D절은 항목이 늘었다", "(C절에 적음)"]
+JEOL_SKIP = ["절반을 넘는다", "절차를 따른다", "절대 안 된다", "적절히 쓴다", "거절했다", "계절이 바뀐다", "비용 절약",
+             "비용 절감", "그 시절", "친절한 안내", "속도 조절", "연결 단절", "절실하다", "예절", "명절 휴무", "절단면",
+             "한 구절", "그 절반", "이 절차", "이 절대값", "3·1절 휴무", "3.1절 휴무", "3 · 1절", "4절지", "큰절", "광복절",
+             "명사절", "간절히", "절벽", "절정"]
 HANGUL_ESCAPE = "\\" + "u" + "ac00"       # 파일에 그대로 쓰면 깨지는 꼴. 시험 파일에는 조각으로 둔다
 
 
@@ -218,6 +230,30 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(self.run_guard([prompt("써"), answer("배우 고아성이 나온다.")], session="s3"), {})
         rules = tool("Write", file_path="/repo/rules/vocabulary.md", content="| 고아 | 미해결 링크 | **굵게**는 %s" % DASH)
         self.assertEqual(self.run_guard([prompt("써"), rules], session="s4"), {})
+
+    def test_jeol_pattern_catches_section_word_only(self):
+        self.assertEqual([s for s in JEOL_CATCH if not guard.JEOL.search(s)], [])
+        self.assertEqual([(s, guard.JEOL.search(s).group(0)) for s in JEOL_SKIP if guard.JEOL.search(s)], [])
+
+    def test_jeol_in_answer_file_and_commit(self):
+        self.assertBlocked(self.run_guard([prompt("해 줘"), answer("거래처 화면 재무 절을 고쳤습니다.")]),
+                           '답: "절"', "섹션", "…거래처 화면 재무 절을")
+        self.assertBlocked(self.run_guard([prompt("해 줘"), answer("명세 3절과 각 절마다 결론을 적었습니다.")], session="s2"),
+                           '답: "절"')
+        path = self.put("plan.md", "## 결론\n\n다음 절에서 근거를 적는다.\n")
+        out = self.run_guard([prompt("써"), tool("Write", file_path=path, content="## 결론\n\n다음 절에서 근거를 적는다.\n")],
+                             session="s3")
+        self.assertBlocked(out, 'plan.md: "절"')
+        cmd = 'git commit -m "docs: 한계 절 첫 줄을 고친다"'
+        self.assertBlocked(self.run_guard([prompt("커밋"), tool("Bash", command=cmd)], session="s4"), '커밋 메시지: "절"')
+
+    def test_jeol_other_words_code_and_quotes_pass(self):
+        text = ("절반은 절차대로 적절히 고쳤고 계절 · 시절 · 거절 · 절약 · 절감 · 절대 · 절실 · 단절 · 조절도 그대로입니다.\n"
+                "`재무 절` 과 \"재무 절\", 「3절」은 인용입니다.\n```\n각 절마다\n```\n> 남의 글: 이 절은 짧다\n"
+                "3·1절 휴무입니다.")
+        self.assertEqual(self.run_guard([prompt("해 줘"), answer(text)]), {})
+        rules = tool("Write", file_path="/repo/rules/vocabulary.md", content="| 부분을 뜻하는 절(재무 절, 3절) | 섹션 |")
+        self.assertEqual(self.run_guard([prompt("써"), rules], session="s2"), {})
 
     def test_hangul_escape_in_any_file(self):
         path = self.put("a.json", '{"t": "%s"}' % HANGUL_ESCAPE)

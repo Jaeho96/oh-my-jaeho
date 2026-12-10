@@ -35,13 +35,36 @@ RETRY_WAITS = [float(x) for x in os.environ.get("WIKI_SYNC_RETRY_WAITS", "5,20,6
 # 일시 오류(GitHub 500 · DNS · 끊김)는 안 올린 커밋이 이 분보다 오래됐을 때만 알린다. 다음 회차가 어차피 다시 한다.
 STUCK_MIN = float(os.environ.get("WIKI_SYNC_STUCK_MIN", "30"))
 # 인증(403) · 권한 · 규칙 위반은 사람이 손봐야 하니 넣지 않는다.
+# 「cannot lock ref」는 다른 세션의 fetch 와 겹친 것이라 다음 회차에 풀린다(2026-12-03).
 TRANSIENT = re.compile(r"Internal Server Error|Bad Gateway|Service Unavailable|(?:HTTP|returned error:) 50[0-4]|"
-                       r"Could not resolve host|Failed to connect|timed out|Connection reset|early EOF", re.I)
+                       r"Could not resolve host|Failed to connect|timed out|Connection reset|early EOF|"
+                       r"cannot lock ref", re.I)
+# fetch 끼리 같은 참조를 잠그다 겹치면 쉬었다 다시 하는 초
+FETCH_WAITS = [2.0, 5.0]
 
 
 def git(*args):
     p = subprocess.run([GIT, "-C", WIKI] + list(args), capture_output=True, text=True)
     return p.returncode, (p.stdout + p.stderr).strip()
+
+
+def pull():
+    """원격을 받아 rebase 한다. `git pull` 을 쓰지 않는다(2026-12-03).
+
+    에이전트가 위키에서 직접 git pull · fetch 를 돌리는 순간과 겹치면 FETCH_HEAD 에 두 회차가 섞여
+    pull 이 「Cannot rebase onto multiple branches」로 실패했다(12/01~12/03 로그 6건, 매번 에이전트 커밋 · 푸시와 같은 분).
+    임시 저장소에서 fetch 를 동시에 돌리며 재현하니 pull 은 40번 중 19번이 이 오류로 실패했고,
+    fetch 뒤 원격 추적 브랜치(@{u})로 rebase 하면 0번이었다. FETCH_HEAD 를 읽지 않기 때문이다.
+    """
+    rc, out = git("fetch", "-q", "origin")
+    for wait in FETCH_WAITS:
+        if rc == 0 or "cannot lock ref" not in out.lower():
+            break
+        time.sleep(wait)
+        rc, out = git("fetch", "-q", "origin")
+    if rc != 0:
+        return rc, out
+    return git("rebase", "--autostash", "-q", "@{u}")
 
 
 def host():
@@ -123,7 +146,7 @@ def sync():
             os.environ.get("WIKI_HOST") or host(), datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), n))
         if rc != 0:
             return fail("커밋", out)
-    rc, out = git("pull", "--rebase", "--autostash", "-q")
+    rc, out = pull()
     if rc != 0:
         git("rebase", "--abort")
         return fail("받기(충돌일 수 있음)", out)
@@ -136,7 +159,7 @@ def sync():
                 break
             log("WARN 올리기 실패, %g초 뒤 다시(%d/%d) | %s" % (wait, n, len(RETRY_WAITS), flat(out)))
             time.sleep(wait)
-            rc2, out2 = git("pull", "--rebase", "--autostash", "-q")
+            rc2, out2 = pull()
             if rc2 != 0:
                 git("rebase", "--abort")
                 return fail("받기(충돌일 수 있음)", out2)

@@ -57,6 +57,7 @@ base = `https://zoomclips.zoom.us/nws/marvel/2.0/clips/share/{shareId}`
 3. **볼트로 변환** → `node scripts/batch-to-vault.js <clips-batch.json> [--dry]`
    `--dry`로 경로를 먼저 확인한 뒤 실행한다
 4. **정합성 검증** — `meta.transcriptCueCount == txt 줄 수 == vtt cue 수`
+5. **개념 노드에 잇기** — 원본에서 정리 노트(`프론트_{멘토}_{종류}_{MMDD}_Obsidian.md`)를 만든 뒤 그 경로로 `python3 ~/.claude/skills/vault-link/scripts/vault_link.py "<정리 노트>"` 를 부른다. `/원본/` 녹취록은 잇지 않는다(vault-link 스킬)
 
 > `/play/vtt`는 **부르지 않는다.** `/transcript` JSON에 같은 데이터가 있고(`startTime`·`endTime`·`text`), VTT는 `batch-to-vault.js`가 로컬에서 만든다. in-page fetch로 부르면 다운로드 부수효과가 생긴다(아래 함정 ④).
 

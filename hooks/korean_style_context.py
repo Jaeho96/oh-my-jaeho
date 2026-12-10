@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Codex 세션과 하위 에이전트가 시작할 때 한국어 문체 지침을 개발자 문맥으로 넣는 훅 (SessionStart · SubagentStart).
+"""Codex 세션과 하위 에이전트가 시작할 때 공통 규칙(rules/*.md)을 개발자 문맥으로 넣는 훅 (SessionStart · SubagentStart).
 
 Claude Code 는 같은 파일을 ~/.claude/rules 링크로 읽는다. Codex 는 그 폴더를 모르니 이 훅이 본문을 출력한다.
 Codex 는 훅의 표준 출력을 개발자 문맥으로 넣는다(learn.chatgpt.com/docs/hooks).
-- 원본은 이 레포의 rules/korean-style.md 와 rules/korean-style-toss.md 다. 링크를 따라가 레포 위치를 찾는다.
+- 원본은 이 레포의 rules/ 폴더다. 링크를 따라가 레포 위치를 찾는다. FILES 는 config.toml [rules] items 와 같은 목록이다(시험이 맞춰 본다).
+- 처음(2026-10-27)에는 한국어 문체 두 파일만 넣었다. 검증 · 리뷰 판정 · 브라우저 · 쓰지 않는 단어 규칙이 Codex 에 없어서 전부 넣는다(2026-12-07).
+  짧고 판단에 바로 쓰는 규칙을 앞에, 긴 문체 지침을 뒤에 둔다. 길이 한도에 걸려 잘려도 앞쪽 규칙은 남는다.
+  파일 이름은 처음 등록한 그대로 둔다. 바꾸면 hooks.json 을 다시 등록하고 Codex 신뢰를 다시 받아야 한다.
 - 지침 본문만 바뀌면 훅 정의는 그대로라 Codex 신뢰를 다시 받지 않아도 된다.
 - MAX_BYTES 를 넘으면 자르고 그렇다고 적는다. hooks.json 의 additionalContextLimit 보다 작게 둔다.
 - Claude Code 가 codex 플러그인으로 띄운 Codex 세션(rollout 첫 줄 originator 「Claude Code」)에는 넣지 않는다.
@@ -17,9 +20,11 @@ import json
 import os
 import sys
 
-FILES = ("korean-style.md", "korean-style-toss.md")
+FILES = ("writing.md", "verification.md", "review-routing.md", "vocabulary.md", "browser.md", "pull-request.md",
+         "troubleshooting-log.md", "korean-style.md", "korean-style-toss.md")
 MAX_BYTES = int(os.environ.get("KOREAN_STYLE_MAX_BYTES", "60000"))
-HEAD = "아래는 사용자가 정한 한국어 문체 지침이다. 사용자가 읽는 한국어 글을 쓸 때 따른다.\n\n"
+HEAD = ("아래는 사용자가 정한 공통 작업 규칙과 한국어 문체 지침이다. Claude Code 와 같은 규칙이다. 모든 작업에서 따른다.\n"
+        "규칙끼리 서로를 파일 이름(verification.md 등)으로 가리킨다. 각 규칙 앞의 [rules/…] 줄이 그 이름이다.\n\n")
 
 
 def from_claude_code():
@@ -43,7 +48,7 @@ def main():
         path = os.path.join(rules, name)
         if os.path.isfile(path):
             with open(path, encoding="utf-8") as f:
-                parts.append(f.read().strip())
+                parts.append("[rules/%s]\n" % name + f.read().strip())
     if not parts:
         return
     text = HEAD + "\n\n".join(parts) + "\n"
