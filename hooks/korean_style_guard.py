@@ -8,6 +8,7 @@
 - 화면 · 문서의 한 부분을 뜻하는 "절"(재무 절, 3절, 절마다): 답, .md 파일, 커밋 메시지. 절반 · 절차 · 적절 같은 다른 낱말은 넘긴다(2026-12-04)
 - 손으로 쓴 한글 유니코드 이스케이프(백슬래시 u 와 네 자리): 이번에 쓴 모든 파일, 커밋 메시지. 정규식 범위(… - …)는 코드라 뺀다
 - 커밋 메시지의 Claude 표기(Co-Authored-By 의 Claude · Anthropic, Generated with Claude Code)
+- PR · 이슈 번호 · 세션 ID 를 제목 없이 쓴 것: 답만. 아래 ID_CHECKS 설명(2026-12-11)
 - 하네스 안내문을 답으로 옮긴 것(줄 첫머리, 인용 밖): 답. 그 문장만 문장 검사에서 빼고 "안내문을 옮겼다"고 따로 알린다. 줄표라고만 알리면
   모델이 남의 글 인용으로 보고 넘어간다(2026-11-05 flow-cohort 세션이 "The user hasn't heard from you…"를 그대로 출력했다)
 
@@ -68,8 +69,30 @@ PROSE_CHECKS = (("굵게", BOLD), ("줄표", DASH), ("쓰지 않는 단어", WOR
 # 끝을 "마침표까지"로 잡으면 마침표 없이 이어 쓴 한국어까지 지워 그 위반을 놓친다(2026-11-05 Codex 검토).
 ECHO = re.compile(r"(?m)^[ \t]*The user hasn't heard from you in a while"
                   r"(?:[ \t]*[—―][ \t]*say in a few words(?: what you're doing(?:, then continue)?)?\.?)?")
-ECHO_HIT = ("- 답: 시스템 안내문(The user hasn't heard from you…)을 답으로 그대로 옮겼다. 인용이 아니다. "
-            "무엇을 하던 중이었는지 한국어로 한 줄 다시 알린다")
+ECHO_HIT = ("- 답: 시스템 안내문(The user hasn't heard from you…)을 답으로 그대로 옮겼습니다. 인용이 아닙니다. "
+            "무엇을 하던 중이었는지 한국어로 한 줄 다시 알리세요")
+
+# 답 본문의 PR · 이슈 번호 · 세션 ID(2026-12-11). 번호만 쓰면 하루에 다루는 PR · 이슈 · 세션이 많아 무슨 일인지 바로
+# 떠오르지 않는다. 재호님이 같은 지적을 아홉 번 했고("PR 번호만 하지말고 PR 제목을 같이 명시하라고") 규칙 문장으로는 막지 못했다.
+# - PR: "PR #98" · "PR#98" · "PR 98" 앞에 저장소 이름(영문으로 시작하는 낱말, 백틱으로 감싸도 됨)이, 바로 뒤에 괄호 제목이 있어야 한다.
+#   "PR 62개" · "PR 1,000줄"처럼 개수를 세는 말은 번호로 보지 않는다.
+# - 이슈: AX-233 · DEV-12 · FLOW-3 바로 뒤에 괄호 제목. 브랜치 이름 조각(AX-276-deploy)은 넘긴다.
+# - 세션 ID: w4:p1 바로 뒤에 괄호로 맡은 일.
+# - 괄호 앞 빈칸 한 칸은 받아 준다.
+# - 같은 답 안의 반복: PR · 이슈는 같은 번호를 제목과 함께(PR 은 저장소 이름까지) 쓴 뒤의 반복은 넘긴다. 메모리 지침이
+#   "같은 답 안에서도 헷갈릴 만하면 다시"라 판단이 들어가므로 첫 언급만 강제한다. 세션 ID 는 언급마다 본다
+#   (2026-11-18 네 번째 지적: 앞에서 설명한 세션을 뒤에서 맨 ID 로 쓴 것도 걸렸다). "같은 답"은 마지막 사용자 지시 뒤에 쓴
+#   답 전부다(도구 사이의 진행 메모 포함). 제목 없이 먼저 쓰고 나중에 제목을 붙였으면 앞 언급은 걸린다.
+# - 빼는 것: mask 가 지우는 곳(코드 블록 · 백틱 · 인용 줄 · 「」 · 큰따옴표 인용)과 링크 주소(http…, [글](주소)의 주소).
+#   파일 · 위키 기록 · 커밋 메시지는 보지 않는다(답만).
+COUNTER = r"(?:개|건|번|줄|곳|회|차|명|%)"
+PR_REF = re.compile(r"(?<![A-Za-z0-9_])PR(?:[ \t]*#[ \t]*|[ \t]+(?=\d+(?![\d,.]*[ \t]*%s)))(\d+)(?!\d)" % COUNTER)
+ISSUE_REF = re.compile(r"(?<![A-Za-z0-9_])(?:AX|DEV|FLOW)-(\d+)(?![A-Za-z0-9_-])")
+SESSION_REF = re.compile(r"(?<![A-Za-z0-9_])w\d+:p\d+(?![A-Za-z0-9_:])")
+TITLE_AFTER = re.compile(r"[ \t]?\(")
+REPO_BEFORE = re.compile(r"`?([A-Za-z][A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)`?[ \t]+\Z")   # 영문 두 글자 이상, owner/repo 도
+NOT_REPO = {"github", "draft", "the", "a", "an", "this", "that", "my", "open", "merged", "closed"}
+LINK = re.compile(r"https?://[^\s<>\])]+|(?<=\])\([^)\s]*\)")
 EDIT_TOOLS = {"Write", "Edit", "MultiEdit"}
 
 GIT_COMMIT = re.compile(r"""\bgit((?:\s+(?:-[cC]\s+(?:"[^"]*"|'[^']*'|\S+)|--[\w-]+(?:=\S+)?))*)\s+commit\b""")
@@ -671,9 +694,58 @@ def snippet(text, m):
     return "…%s…" % re.sub(r"\s+", " ", s).strip()
 
 
+def id_mentions(body, raw):
+    """답 한 조각에서 (자리, 종류, 키, 보이는 번호, 빠진 것 목록). 빠진 것이 없으면 제목을 갖춘 언급이다."""
+    out = []
+    for m in PR_REF.finditer(body):
+        missing = []
+        before = REPO_BEFORE.search(raw[max(0, m.start() - 120):m.start()])
+        if not before or before.group(1).lower() in NOT_REPO:
+            missing.append("repo")
+        if not TITLE_AFTER.match(body, m.end()):
+            missing.append("title")
+        out.append((m.start(), "pr", "PR #" + m.group(1), "PR #" + m.group(1), missing, m))
+    for rx, kind in ((ISSUE_REF, "issue"), (SESSION_REF, "session")):
+        for m in rx.finditer(body):
+            missing = [] if TITLE_AFTER.match(body, m.end()) else ["title"]
+            out.append((m.start(), kind, m.group(0), m.group(0), missing, m))
+    return sorted(out, key=lambda x: x[0])
+
+
+def id_hits(answers):
+    """답 조각들(차례대로, (가린 글, 원문))에서 번호 · ID 지적. PR · 이슈는 제목을 갖춘 언급 뒤의 반복은 넘긴다."""
+    titled, found = set(), {}             # found: 키 → [종류, 보이는 번호, 빠진 것, 첫 자리 조각, 곳 수]
+    for body, raw in answers:
+        body = LINK.sub(blank, body)
+        for _, kind, key, shown, missing, m in id_mentions(body, raw):
+            if not missing:
+                titled.add(key)
+                continue
+            if kind != "session" and key in titled:
+                continue
+            if key in found:
+                found[key][4] += 1
+            else:
+                found[key] = [kind, shown, missing, snippet(body, m), 1]
+    hits = []
+    for kind, shown, missing, where, count in found.values():
+        many = "(%d곳)" % count if count > 1 else ""
+        if kind == "session":
+            what = '%s 뒤에 괄호로 맡은 일이 없습니다%s. 세션 ID는 말할 때마다 "%s(맡은 일)"처럼 쓰세요' % (shown, many, shown)
+        elif kind == "issue":
+            what = '%s 뒤에 괄호 제목이 없습니다%s. 처음 말할 때 "%s(제목)"처럼 쓰세요' % (shown, many, shown)
+        else:
+            lack = {("repo",): "앞에 저장소 이름이 없습니다", ("title",): "뒤에 괄호 제목이 없습니다",
+                    ("repo", "title"): "앞에 저장소 이름이, 뒤에 괄호 제목이 없습니다"}[tuple(missing)]
+            what = '%s %s%s. 처음 말할 때 "저장소 %s(제목)"처럼 쓰세요' % (shown, lack, many, shown)
+        hits.append("- 답: %s %s" % (what, where))
+    return hits
+
+
 def find(pieces):
     hits, files = [], {}
     targets = []                       # (어디, 문장 검사할 글, 원문)
+    answers = []                       # 번호 · ID 검사용 (가린 글, 원문)
     for _, kind, path, text, cwd, extra in pieces:
         if kind == "answer" and text:
             body = mask(text)
@@ -681,6 +753,7 @@ def find(pieces):
                 hits.append(ECHO_HIT)
                 body = ECHO.sub(blank, body)
             targets.append(("답", body, None))
+            answers.append((body, text))
         elif kind in ("write", "edit") and path and not skip_file(path):
             files.setdefault(path, []).append((kind, text, extra))
         elif kind == "shell" and text:
@@ -700,6 +773,7 @@ def find(pieces):
         if raw and where == "커밋 메시지":
             for m in CREDIT.finditer(raw):
                 hits.append("- %s: Claude 표기 %s" % (where, snippet(raw, m)))
+    hits += id_hits(answers)
     return list(dict.fromkeys(hits))           # 같은 지적은 한 번만
 
 
@@ -779,8 +853,8 @@ def main():
     save_state(state)
     shown = hits[:MAX_HITS] + (["- 그 밖에 %d곳" % (len(hits) - MAX_HITS)] if len(hits) > MAX_HITS else [])
     return {"decision": "block", "reason": (
-        "문체 검사에 걸린 곳이 %d곳 있다. 고칠 수 있으면 고친다(답이면 고친 문장을 다시 쓰고, 파일 · 커밋이면 고친다). "
-        "남의 글 인용처럼 고치면 안 되는 것이면 이유를 한 줄 말하고 끝낸다. 이 확인은 같은 작업 묶음에 한 번만 한다.\n%s"
+        "문체 검사에 걸린 곳이 %d곳 있습니다. 고칠 수 있으면 고치세요(답이면 고친 문장을 다시 쓰고, 파일 · 커밋이면 고칩니다). "
+        "남의 글 인용처럼 고치면 안 되는 것이면 이유를 한 줄 말하고 끝내세요. 이 확인은 같은 작업 묶음에 한 번만 합니다.\n%s"
         % (len(hits), "\n".join(shown)))}
 
 

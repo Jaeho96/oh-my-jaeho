@@ -21,7 +21,31 @@ JEOL_SKIP = ["절반을 넘는다", "절차를 따른다", "절대 안 된다", 
              "비용 절감", "그 시절", "친절한 안내", "속도 조절", "연결 단절", "절실하다", "예절", "명절 휴무", "절단면",
              "한 구절", "그 절반", "이 절차", "이 절대값", "3·1절 휴무", "3.1절 휴무", "3 · 1절", "4절지", "큰절", "광복절",
              "명사절", "간절히", "절벽", "절정"]
-HANGUL_ESCAPE = "\\" + "u" + "ac00"       # 파일에 그대로 쓰면 깨지는 꼴. 시험 파일에는 조각으로 둔다
+HANGUL_ESCAPE = "\\" + "u" + "ac00"
+# 답 본문의 PR · 이슈 번호 · 세션 ID(2026-12-11 재호님 아홉 번째 지적). 앞 둘은 그날 대화의 실제 위반이다(프로젝트 이름만 바꿈).
+ID_CATCH = [("프로젝트 1-0b(PR #98) 리뷰", "PR #98 앞에 저장소 이름이, 뒤에 괄호 제목이 없습니다"),
+            ("w3:p2가 고치고", "w3:p2 뒤에 괄호로 맡은 일이 없습니다"),
+            ("PR #77은 닫고", "PR #77 앞에 저장소 이름이, 뒤에 괄호 제목이 없습니다"),
+            ("PR #8을 열었습니다", "PR #8 앞에 저장소 이름이, 뒤에 괄호 제목이 없습니다"),
+            ("PR 56 머지 여부", "PR #56 앞에 저장소 이름이, 뒤에 괄호 제목이 없습니다"),
+            ("PR#12(제목)", "PR #12 앞에 저장소 이름이 없습니다"),
+            ("GitHub PR #3(제목)", "PR #3 앞에 저장소 이름이 없습니다"),
+            ("Codex가 PR #3(제목)", "PR #3 앞에 저장소 이름이 없습니다"),
+            ("scraper-server PR #7 을 닫는다", "PR #7 뒤에 괄호 제목이 없습니다"),
+            ("AX-233 처럼 하지 말라고", "AX-233 뒤에 괄호 제목이 없습니다"),
+            ("6. AX-274 곁가지 노출", "AX-274 뒤에 괄호 제목이 없습니다"),
+            ("DEV-12와 함께", "DEV-12 뒤에 괄호 제목이 없습니다"),
+            ("배포 스크립트(FLOW-3)", "FLOW-3 뒤에 괄호 제목이 없습니다"),
+            ("[AX-230](https://linear.app/t/issue/AX-230/x)", "AX-230 뒤에 괄호 제목이 없습니다"),
+            ("담당 w7:p2가", "w7:p2 뒤에 괄호로 맡은 일이 없습니다"),
+            ("w1:p8에 맡길지", "w1:p8 뒤에 괄호로 맡은 일이 없습니다")]
+ID_SKIP = ["credit-app PR #97(배포 스크립트 …) 리뷰", "`oh-my-jaeho` PR #8(포매터 가드 훅)", "external-api PR #16 (KOTRA 추가)",
+           "owner/repo-name PR #5(제목)", "AX-230(구매 조달 데모 저장소 규칙 문서)", "FLOW-3 (제목)",
+           "w4:p1(포매터 훅 담당)", "w12:p3 (위키 정리)", "사흘 동안 PR 62개", "PR 1,000줄 안팎", "PR 3번 열었다", "PR 2건",
+           "`AX-232` 코드", "`PR #9`", "```\nPR #9 와 AX-1 과 w1:p1\n```", "> PR #9 인용 줄", '"PR #9 끝났다"고 했다',
+           "「w1:p1 에게」", "https://linear.app/t/issue/AX-231/b 참고", "[제목](https://github.com/o/r/pull/9)",
+           "브랜치 AX-276-deploy-1-0", "UTF-8 과 SHA-256", "ISO-8601", "xAX-12", "w4:p1x", "APR 12"]
+       # 파일에 그대로 쓰면 깨지는 꼴. 시험 파일에는 조각으로 둔다
 
 
 def prompt(text):
@@ -596,6 +620,51 @@ class GuardTests(unittest.TestCase):
         out = self.run_guard([prompt("고쳐"), tool("Edit", "e", file_path=str(doc), old_string="없는 글", new_string="기존 %s 글" % DASH),
                               failed("e", "String to replace not found in file.")], session="s2")
         self.assertEqual(out, {})
+
+
+    def ids(self, *texts):
+        return guard.id_hits([(guard.mask(t), t) for t in texts])
+
+    def test_id_patterns(self):
+        for text, why in ID_CATCH:
+            hits = self.ids(text)
+            self.assertEqual(len(hits), 1, text)
+            self.assertIn(why, hits[0], text)
+        for text in ID_SKIP:
+            self.assertEqual(self.ids(text), [], text)
+
+    def test_id_in_answer_blocks_with_hapnida_reason(self):
+        out = self.run_guard([prompt("해 줘"), answer("프로젝트 1-0b(PR #98) 리뷰가 끝나면 w3:p2가 고치고 AX-233 을 닫습니다.")])
+        self.assertBlocked(out, "3곳 있습니다", "고치세요",
+                           "답: PR #98 앞에 저장소 이름이, 뒤에 괄호 제목이 없습니다", '"저장소 PR #98(제목)"처럼 쓰세요',
+                           "답: w3:p2 뒤에 괄호로 맡은 일이 없습니다", "답: AX-233 뒤에 괄호 제목이 없습니다")
+        ok = "credit-app PR #97(배포 스크립트 …) 리뷰가 끝나면 w3:p2(시험 고침 담당)가 고칩니다."
+        self.assertEqual(self.run_guard([prompt("해 줘"), answer(ok)], session="s2"), {})
+
+    def test_id_repeat_after_title_passes_for_pr_and_issue_only(self):
+        self.assertEqual(self.ids("oh-my-jaeho PR #8(포매터 훅)을 열었고", "PR #8은 머지됐습니다. AX-9(제목) 다음 AX-9"), [])
+        hits = self.ids("PR #5 먼저 맨 번호, 다시 PR #5", "oh-my-jaeho PR #5(제목)", "그 뒤 PR #5")
+        self.assertEqual(len(hits), 1)
+        self.assertIn("PR #5 앞에 저장소 이름이, 뒤에 괄호 제목이 없습니다(2곳)", hits[0])     # 제목보다 앞선 두 곳만
+        hits = self.ids("w1:p1(위키 정리) 앞", "뒤에서 w1:p1 다시, 또 w1:p1")
+        self.assertEqual(len(hits), 1)
+        self.assertIn("w1:p1 뒤에 괄호로 맡은 일이 없습니다(2곳)", hits[0])                     # 세션 ID 는 언급마다
+
+    def test_id_title_carries_across_answer_pieces(self):
+        out = self.run_guard([prompt("해 줘"), answer("AX-230(구매 데모 규칙 문서)을 봅니다."),
+                              tool("Bash", command="true"), answer("AX-230 은 끝났습니다.")])
+        self.assertEqual(out, {})
+
+    def test_id_only_in_answer_not_files_or_commits(self):
+        log = self.put("raw/log.md", "PR #98 과 AX-233 과 w3:p2 를 적었다\n")
+        out = self.run_guard([prompt("써"), tool("Write", file_path=log, content="PR #98 과 AX-233 과 w3:p2 를 적었다\n"),
+                              tool("Bash", command="git commit -m 'fix: AX-233 과 PR #98 을 고친다'"),
+                              answer("기록했습니다.")])
+        self.assertEqual(out, {})
+
+    def test_id_codex_answer(self):
+        self.assertBlocked(self.run_guard([codex_meta(), codex_turn(), codex_answer("w2:p3가 맡았습니다.")]),
+                           "답: w2:p3 뒤에 괄호로 맡은 일이 없습니다")
 
 
 if __name__ == "__main__":
