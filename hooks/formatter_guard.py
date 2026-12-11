@@ -40,7 +40,8 @@
    실행기는 부르지 않는다.
 4. 검사 도구가 설치돼 있지 않아 커밋된 판을 볼 수 없는데, 명령이 레지스트리에서 받아 실행하는 꼴이면 막는다.
    npx · npm exec · npm x · pnpm dlx · pnpx · yarn dlx · bunx · bun x · uvx · uv tool run · pipx run 이 그렇다(npm 은 표준 입력이
-   TTY 가 아니면 묻지 않고 받는다). npx · npm exec 에 --no · --no-install · --yes=false 를 주었으면 받지 않으므로 통과한다.
+   TTY 가 아니면 묻지 않고 받는다). npx · npm exec · npm x 는 --no · --no-install · --yes=false 를 주어도 막는다. 받지는 않아도
+   캐시(~/.npm/_npx)에 받아 둔 판으로 파일을 다시 쓰기 때문이다(2026-12-11 확인).
    설치본을 부르는 명령(prettier · node_modules/.bin/prettier · pnpm exec · yarn exec · uv run · poetry run)은 통과한다.
    biome · dprint 도 설치본이 없으면 같은 규칙을 따른다.
 5. 통과: 새 파일(HEAD 에 없음), 커밋된 판이 이미 깨끗한 파일, 4가 아닌데 검사 도구를 못 찾았거나 검사가 실패 · 시간 초과한
@@ -119,8 +120,8 @@ TOOL_VALUE_FLAGS = {"--config", "-c", "--config-path", "--ignore-path", "--log-l
 SUBCOMMAND_TOOLS = {"biome", "ruff", "dprint"}
 WRITE_FLAGS = {"prettier": {"--write", "-w"}, "eslint": {"--fix"},
                "biome": {"--write", "--fix", "--apply", "--apply-unsafe"}}
-# npx · npm exec 에서 받지 않게 하는 옵션(--no-install 은 npm 이 --no 로 바꾼다)
-NO_FETCH = {"--no", "--no-install", "--no-yes", "--yes=false"}
+# 설치본이 없으면 받아 둔 캐시 판으로도 실행하는 실행기. --no-install 등을 주어도 캐시 판을 쓴다
+NPM_RUNNERS = {"npx", "npm exec", "npm x"}
 # 읽을 때 받침으로 끝나는 도구 이름(조사를 이 · 으로 로 고른다)
 FINAL_CONSONANT = {"black", "biome"}
 GLOB_CHARS = "*?[{"
@@ -402,7 +403,8 @@ def unwrap(words, cwd, depth, problems):
 def run_package(words, cwd, depth, problems, runner):
     """npx · npm exec · pnpm dlx · bunx 뒤. -c 로 준 명령 글은 따로 판정한다.
 
-    runner 는 설치본이 없으면 레지스트리에서 받아 실행하는 실행기 이름(받지 않으면 None)이다.
+    runner 는 설치본이 없으면 레지스트리에서 받아 실행하는 실행기 이름(받지 않으면 None)이다. npx 의 --no-install 같은
+    옵션은 보지 않는다(캐시 판으로 실행한다).
     """
     i = 0
     while i < len(words):
@@ -412,8 +414,6 @@ def run_package(words, cwd, depth, problems, runner):
             break
         if not w.startswith("-"):
             break
-        if w in NO_FETCH and runner in ("npx", "npm exec", "npm x"):
-            runner = None
         name, eq, value = w.partition("=")
         if name in ("-c", "--call"):
             script = value if eq else (words[i + 1] if i + 1 < len(words) else "")
@@ -716,10 +716,14 @@ def reason(problems):
             lines.append("- %s (저장소 %s, 커밋된 판을 %s 기준으로 검사)" % (rel, root, tool))
     fetch = [p for p in problems if p[0] == "fetch"]
     for tool, runner in sorted({(p[2], p[5]) for p in fetch}):
-        lines.append("이 저장소에 %s%s 설치돼 있지 않아 원래 서식을 확인할 수 없고, %s %s 새로 받아 파일을 다시 씁니다. "
+        cache = ""
+        if runner in NPM_RUNNERS:
+            cache = "설치본이 없으면 %s %s 캐시 판으로도 다시 씁니다(--no-install 을 주어도 같습니다). " \
+                    % (runner, "는" if runner.endswith("x") else "은")
+        lines.append("이 저장소에 %s%s 설치돼 있지 않아 원래 서식을 확인할 수 없고, %s %s 새로 받아 파일을 다시 씁니다. %s"
                      "바꾼 줄만 손으로 맞추세요. 저장소에 설치된 %s 돌리면 이 훅이 커밋된 판을 검사한 뒤 판정합니다."
                      % (tool, "이" if tool in FINAL_CONSONANT else "가", runner, "가" if runner.endswith("x") else "이",
-                        tool + (" 으로" if tool in FINAL_CONSONANT else " 로")))
+                        cache, tool + (" 으로" if tool in FINAL_CONSONANT else " 로")))
         for p in fetch:
             if (p[2], p[5]) == (tool, runner):
                 lines.append("- %s (저장소 %s)" % (p[4], p[3]))

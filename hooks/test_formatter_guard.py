@@ -292,7 +292,6 @@ class Detect(Base):
 
     def test_tool_not_installed_passes(self):
         self.assertEqual(self.kinds("prettier --write a.ts", self.notool), [])
-        self.assertEqual(self.kinds("npx --no-install prettier --write a.ts", self.notool), [])
         self.assertEqual(self.kinds("npx prettier --write .", self.notool), ["wide"])     # 1 은 도구 없이도 본다
         self.assertEqual(self.kinds("biome check --write clean.ts", self.styled), [])     # biome 은 검사하지 않음
 
@@ -319,7 +318,12 @@ class Fetch(Base):
                 ("uvx black b.py", "uvx"), ("uvx ruff format b.py", "uvx"), ("uv tool run ruff check --fix b.py", "uv tool run"),
                 ("pipx run black b.py", "pipx run"), ("FOO=1 timeout 60 npx prettier --write a.ts", "npx"),
                 ("npm test && npx prettier --write a.ts", "npx"), ("bash -lc 'npx prettier --write a.ts'", "npx"),
-                ("cd / && cd %s && npx prettier --write a.ts" % self.notool, "npx")]:
+                ("cd / && cd %s && npx prettier --write a.ts" % self.notool, "npx"),
+                # 받지 않게 하는 옵션을 주어도 캐시(~/.npm/_npx)에 받아 둔 판으로 다시 쓴다(2026-12-11 확인)
+                ("npx --no-install prettier --write a.ts", "npx"), ("npx --no prettier --write a.ts", "npx"),
+                ("npx --yes=false prettier --write a.ts", "npx"), ("npx --no-yes prettier --write a.ts", "npx"),
+                ("npm exec --no-install -- prettier --write a.ts", "npm exec"),
+                ("npm exec --no -- prettier --write a.ts", "npm exec"), ("npm x --yes=false -- prettier --write a.ts", "npm x")]:
             target = "b.py" if cmd.endswith(".py") else "a.ts"
             self.assertEqual(self.runs(cmd), [("fetch", target, runner)], cmd)
         # 커밋된 판이 깨끗해도 볼 수 없었으니 막는다
@@ -327,10 +331,8 @@ class Fetch(Base):
         # 설치본이 있는 저장소의 biome 은 검사하지 않지만, 설치본이 없으면 같은 규칙을 따른다
         self.assertEqual(self.runs("npx @biomejs/biome check --write clean.ts", self.styled), [("fetch", "clean.ts", "npx")])
 
-    def test_installed_or_no_install_pass(self):
-        for cmd in ["npx --no-install prettier --write a.ts", "npx --no prettier --write a.ts",
-                    "npx --yes=false prettier --write a.ts", "npm exec --no -- prettier --write a.ts",
-                    "prettier --write a.ts", "./node_modules/.bin/prettier --write a.ts",
+    def test_installed_tools_pass(self):
+        for cmd in ["prettier --write a.ts", "./node_modules/.bin/prettier --write a.ts",
                     "pnpm exec prettier --write a.ts", "yarn exec prettier --write a.ts", "yarn prettier --write a.ts",
                     "eslint --fix a.ts", "black b.py", "python3 -m black b.py", "uv run black b.py",
                     "poetry run black b.py", "ruff format b.py",
@@ -410,7 +412,14 @@ class Hook(Base):
         self.assertIn("black이 설치돼 있지 않아", reason)
         self.assertIn("uvx 가 새로 받아", reason)
         self.assertIn("설치된 black 으로 돌리면", reason)
-        self.assertIsNone(self.run_hook(self.payload("npx --no-install prettier --write a.ts", self.notool)))
+        reason = self.run_hook(self.payload("npx --no-install prettier --write a.ts", self.notool))[
+            "hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("설치본이 없으면 npx 는 캐시 판으로도 다시 씁니다", reason)
+        reason = self.run_hook(self.payload("npm exec --no -- prettier --write a.ts", self.notool))[
+            "hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("설치본이 없으면 npm exec 은 캐시 판으로도 다시 씁니다", reason)
+        self.assertNotIn("캐시 판", self.run_hook(self.payload("pnpm dlx prettier --write a.ts", self.notool))[
+            "hookSpecificOutput"]["permissionDecisionReason"])
 
     def test_pass_outputs_nothing(self):
         self.assertIsNone(self.run_hook(self.payload("npx prettier --write server/api/clean.test.ts")))
