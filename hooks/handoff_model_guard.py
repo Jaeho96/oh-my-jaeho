@@ -106,8 +106,11 @@ def comments(text, masked):
 
 
 def split_words(segment):
-    """낱말로 나눈다. "raw/$(basename $P)" 처럼 $( ) 에서 잘려 따옴표가 열린 채 끝나면 닫아서 읽는다."""
-    for tail in ("", '"', "'"):
+    """낱말로 나눈다. "raw/$(basename $P)" · "raw/`date`" 처럼 치환에서 잘려 큰따옴표가 열린 채 끝나면 닫아서 읽는다.
+
+    닫을 때 백틱을 하나 남겨 두어, 잘린 자리에 치환이 있었다는 것을 판정이 셸 변수로 보게 한다.
+    """
+    for tail in ("", '`"', "'"):
         try:
             return shlex.split(segment + tail)
         except ValueError:
@@ -286,15 +289,16 @@ def where(options, target):
 def judge(options, target, message, skip_reason):
     """막을 이유 목록(문장)을 돌려준다."""
     problems = []
+    variable = RAW_VARIABLE.search(message)
+    if variable:
+        problems.append(("file", "%s 에 보내는 글의 요청서 이름에 셸 변수가 있습니다: %s"
+                         % (where(options, target), variable.group(0))))
+        return problems
     refs = handoff_refs(message)
     if not refs:
-        if SHELL_VARIABLE.search(message) or RAW_VARIABLE.search(message):
+        if SHELL_VARIABLE.search(message):
             problems.append(("file", "%s 에 보내는 글에 셸 변수가 있어 어느 요청서를 가리키는지 판정할 수 없습니다. 글: %s"
                              % (where(options, target), message[:160])))
-        return problems
-    if RAW_VARIABLE.search(message):
-        problems.append(("file", "%s 에 보내는 글의 요청서 이름에 셸 변수가 있습니다: %s"
-                         % (where(options, target), RAW_VARIABLE.search(message).group(0))))
         return problems
     root = wiki_root()
     wanted = []
