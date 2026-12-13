@@ -46,6 +46,7 @@ docs/                       설계 메모·로드맵
 | 파일 | `hooks/korean_style_guard.py` | 작업 끝(Stop)에 답 · .md 파일 · 커밋 메시지에서 한글에 붙은 굵게, 줄표, 쓰지 않는 단어, 부분을 뜻하는 "절", 손으로 쓴 한글 이스케이프, 커밋의 Claude 표기, 답에서 제목 없이 쓴 PR · 이슈 번호와 세션 ID(`저장소 PR #번호(제목)` · `AX-번호(제목)` · `w번호:p번호(맡은 일)` 꼴이 아닌 것)를 찾아 한 번 되돌리는 훅 (Claude · Codex 공용) |
 | 파일 | `hooks/pr_merge_linear_check.py` | `gh pr merge` 뒤에 그 PR에 이어진 Linear 이슈 상태를 읽으라고 알리는 훅. 막지 않고 알리기만 한다 (Claude · Codex 공용, `tools/pr_merge_hooks.py` 로 등록) |
 | 파일 | `hooks/formatter_guard.py` | prettier · eslint · biome · black · ruff · dprint 로 파일을 고쳐 쓰는 명령을 실행 전에 막는 훅. 폴더 · glob · 파일 없는 호출, 설정이 없는 저장소, 커밋된 판이 이미 그 서식을 따르지 않는 파일, 검사 도구가 설치돼 있지 않은데 npx · pnpm dlx 처럼 레지스트리에서 받아 실행하는 호출을 막는다. 그 밖에 판정할 수 없으면 통과 (Claude settings.json 의 PreToolUse 에 matcher `Bash` 로, Codex hooks.json 의 PreToolUse 에 matcher 없이 등록. Codex 는 `/hooks` 에서 신뢰해야 돈다) |
+| 파일 | `hooks/handoff_model_guard.py` | `herdr agent prompt` 로 공유 위키 `raw/` 요청서를 보낼 때 요청서 frontmatter 의 `model:` · `effort:` 와 대상 세션 상태 줄(`herdr pane read`)이 다르면 실행 전에 막는 훅. 요청서 이름에 셸 변수가 있거나 파일이 아직 없거나 두 칸이 없어도 막는다. 상태 줄을 못 읽으면 막되 `# model-check-skip: <이유>` 주석이 있으면 통과, 훅 오류는 통과 (Claude settings.json 의 PreToolUse 에 matcher `Bash` 로 등록) |
 
 레포 밖에서 따로 설치해 쓰는 플러그인·스킬은 [docs/external.md](docs/external.md).
 
