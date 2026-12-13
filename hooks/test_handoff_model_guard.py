@@ -167,16 +167,21 @@ class GuardCase(unittest.TestCase):
                   "cat > \"$W/raw/$F\" <<'EOF'\n---\nmodel: opus\neffort: high\n---\nEOF\n" \
                   "herdr agent prompt w1:p1 \"공유 위키 raw/$F 을 읽고 진행해줘.\" --wait"
         reason, _ = self.run_hook(command)
+        self.assertIn("요청서 이름에 셸 변수가 있습니다: raw/$", reason)
         self.assertIn("요청서를 먼저 저장하고, herdr agent prompt 에는 실제 파일 이름을 쓰세요.", reason)
-        for name in ("${F}", "$F.md", "$(basename $P)"):
+        for name in ("${F}", "$F.md", "$(basename $P)", "x-`date`.md"):
             with self.subTest(name=name):
                 reason, _ = self.run_hook('herdr agent prompt w1:p1 "공유 위키 raw/%s 을 읽고 진행해줘."' % name)
+                self.assertIn("요청서 이름에 셸 변수가 있습니다", reason)
                 self.assertIn("실제 파일 이름을 쓰세요", reason)
         self.assertEqual(self.calls(), [])
 
     def test_whole_message_variable(self):
         reason, _ = self.run_hook('MSG="공유 위키 raw/$F 을 읽고"; herdr agent prompt w1:p1 "$MSG" --wait')
-        self.assertIn("셸 변수가 있어", reason)
+        self.assertIn("셸 변수가 있어 어느 요청서를 가리키는지 판정할 수 없습니다", reason)
+        # 치환이 글을 잘라 뒤의 raw 참조가 보이지 않는 경우도 판정할 수 없다
+        reason, _ = self.run_hook('herdr agent prompt w1:p1 "작업 $(date +%%F) 공유 위키 raw/%s 을 읽고"' % NAME)
+        self.assertIn("판정할 수 없습니다", reason)
 
     def test_file_missing(self):
         self.screen("w1:p1", CLAUDE_SCREEN % "high")
