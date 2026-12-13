@@ -39,6 +39,8 @@ task_id: "<고유 id>"
 author: "<보내는 도구>"
 machine: "<보내는 머신: jaeho-macbook | 276-macbook>"
 to: "<대상 세션 / 머신>"
+model: "<일에 맞는 모델: opus | sonnet | haiku | gpt-6.3-astra 등>"
+effort: "<일에 맞는 effort: low | medium | high | xhigh | max>"
 status: "started"
 created_at: "<ISO 시각>"
 ---
@@ -56,7 +58,9 @@ created_at: "<ISO 시각>"
 
 - 브라우저 칸은 위키 `knowledge/`의 크롬 프로필 지도에서 골라 적는다. 받는 쪽은 브라우저를 잡자마자 화면의 로그인 계정을 확인하고, 요청서와 다르면 멈춘다. 프로필 하나는 한 번에 한 세션에만 맡긴다.
 
-### 3. 사용자 확인 → 보내기
+### 3. 상태 줄 맞추기 → 사용자 확인 → 보내기
+
+보내기 전에 `herdr pane read <대상> --lines 16`(원격이면 `--machine`)으로 대상 세션 상태 줄("Opus 5.5 high" · "GPT-6.3-Astra high · Context")을 읽고 요청서의 `model:` · `effort:` 에 맞춘다. Claude 는 `python3 ~/.claude/orchestrator-tools/set_model.py <대상> <opus|sonnet|haiku> <effort>`, Codex 는 그 세션의 /model 에서 s(이 세션만). 훅 `hooks/handoff_model_guard.py` 가 둘이 다르거나, 요청서 이름이 셸 변수이거나, 요청서가 아직 없으면 `herdr agent prompt` 를 막는다(요청서는 먼저 저장하고 실제 파일 이름으로 보낸다).
 
 ```bash
 herdr agent prompt <대상> "공유 위키 raw/<요청서 파일명> 을 읽고 진행해줘. 끝나면 같은 task_id로 raw/에 completed 기록을 남겨줘." --wait --timeout 600000
