@@ -46,3 +46,36 @@ def test_parse_answer_ignores_trailing_text():
     # 모델이 JSON 뒤에 설명이나 두 번째 객체를 붙이면 "Extra data"로 실패했다(2026-12-07, Qwen 영상 노트).
     res = '여기 답입니다.\n{"links": [], "new_terms": ["MoE"]}\n\n{"note": "추가"}\n설명 {끝}'
     assert vl.parse_answer(res) == {"links": [], "new_terms": ["MoE"]}
+
+
+def test_planning_folders_registered():
+    # 2026-12-16: 기획 개념 노드(기획/개념)를 만들며 노드 폴더와 --since 범위에 더했다.
+    # 환경 변수로 바꾸지 않았을 때의 기본값을 본다.
+    import os
+    if "VAULT_LINK_NODE_DIRS" not in os.environ:
+        assert "기획/개념" in vl.NODE_DIRS
+    if "VAULT_LINK_SCAN" not in os.environ:
+        assert "기획/" in vl.SCAN_PREFIXES
+    assert vl.layer_of("기획/고객 발견.md") == "기획"
+    assert vl.layer_of("기술지식/데이터수집/x.md") == "기술지식"
+    assert vl.layer_of("도메인지식/구매·조달/구매 도구 벤치마크.md") == "도메인지식"
+    assert vl.layer_of("생활/x.md") == "기타"
+
+
+def test_docs_report_folders_registered():
+    # 2026-12-16: 문서 · 보고 개념 노드(문서·보고/개념)를 만들며 노드 폴더 · --since 범위 · 층에 더했다.
+    import os
+    if "VAULT_LINK_NODE_DIRS" not in os.environ:
+        assert "문서·보고/개념" in vl.NODE_DIRS
+    if "VAULT_LINK_SCAN" not in os.environ:
+        assert "문서·보고/" in vl.SCAN_PREFIXES
+    assert vl.layer_of("문서·보고/보고서·공유/x.md") == "문서·보고"
+    assert vl.layer_of("문서·보고/Notion/x.md") == "문서·보고"
+
+
+def test_candidate_layers_come_from_sources():
+    # 층을 더하기 전에 쌓인 후보는 저장된 층이 "기타"다. 목록을 그릴 때 출처 경로로 다시 센다.
+    st = {"candidates": {"k": {"term": "T", "sources": ["문서·보고/a.md", "기획/b.md"],
+                               "layers": ["기타", "기획"], "first": "2026-12-16"}}}
+    md = vl.render_candidates(st, {})
+    assert "| T ✅ | 2 | 2 | 기획 · 문서·보고 |" in md
