@@ -1,0 +1,7 @@
+{
+ "metadata": {
+  "type": "page"
+ },
+ "title": "주간 배포 자동화 시범",
+ "text": "Here is the result of \"fetch\" for the Page with URL https://example.com/page:\n<page url=\"https://example.com/page\">\n<properties>\n{\"title\":\"주간 배포 자동화 시범\"}\n</properties>\n<content>\n<callout icon=\"📌\" color=\"blue_bg\">\n결과: 시범 네 팀 가운데 세 팀이 수동 배포 단계를 없앴습니다.\n\n읽는 분이 할 일: 다음 분기에 넓힐지 정해 주세요.\n</callout>\n\n<table header-row=\"true\">\n<tr>\n<td>\n팀\n</td>\n<td>\n결과\n</td>\n</tr>\n<tr>\n<td>\n가 팀\n</td>\n<td>\n수동 단계 없음\n</td>\n</tr>\n<tr>\n<td>\n라 팀\n</td>\n<td>\n수동 단계 둘 남음\n</td>\n</tr>\n</table>\n\n자세한 기록은 아래 하위 페이지에 있습니다.\n\n<page url=\"https://example.com/child\">\n상세 기록\n</page>\n</content>\n</page>"
+}
