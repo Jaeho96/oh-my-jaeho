@@ -46,3 +46,88 @@ def test_parse_answer_ignores_trailing_text():
     # 모델이 JSON 뒤에 설명이나 두 번째 객체를 붙이면 "Extra data"로 실패했다(2026-12-07, Qwen 영상 노트).
     res = '여기 답입니다.\n{"links": [], "new_terms": ["MoE"]}\n\n{"note": "추가"}\n설명 {끝}'
     assert vl.parse_answer(res) == {"links": [], "new_terms": ["MoE"]}
+
+
+def test_planning_folders_registered():
+    # 2026-12-16: 기획 개념 노드(기획/개념)를 만들며 노드 폴더와 --since 범위에 더했다.
+    # 환경 변수로 바꾸지 않았을 때의 기본값을 본다.
+    import os
+    if "VAULT_LINK_NODE_DIRS" not in os.environ:
+        assert "기획/개념" in vl.NODE_DIRS
+    if "VAULT_LINK_SCAN" not in os.environ:
+        assert "기획/" in vl.SCAN_PREFIXES
+    assert vl.layer_of("기획/고객 발견.md") == "기획"
+    assert vl.layer_of("기술지식/데이터수집/x.md") == "기술지식"
+    assert vl.layer_of("도메인지식/구매·조달/구매 도구 벤치마크.md") == "도메인지식"
+    assert vl.layer_of("생활/x.md") == "기타"
+
+
+def test_docs_report_folders_registered():
+    # 2026-12-16: 문서 · 보고 개념 노드(문서·보고/개념)를 만들며 노드 폴더 · --since 범위 · 층에 더했다.
+    import os
+    if "VAULT_LINK_NODE_DIRS" not in os.environ:
+        assert "문서·보고/개념" in vl.NODE_DIRS
+    if "VAULT_LINK_SCAN" not in os.environ:
+        assert "문서·보고/" in vl.SCAN_PREFIXES
+    assert vl.layer_of("문서·보고/보고서·공유/x.md") == "문서·보고"
+    assert vl.layer_of("문서·보고/Notion/x.md") == "문서·보고"
+
+
+def test_candidate_layers_come_from_sources():
+    # 층을 더하기 전에 쌓인 후보는 저장된 층이 "기타"다. 목록을 그릴 때 출처 경로로 다시 센다.
+    st = {"candidates": {"k": {"term": "T", "sources": ["문서·보고/a.md", "기획/b.md"],
+                               "layers": ["기타", "기획"], "first": "2026-12-16"}}}
+    md = vl.render_candidates(st, {})
+    assert "| T ✅ | 2 | 2 | 기획 · 문서·보고 |" in md
+
+
+def test_weak_evidence_is_dropped():
+    # 2026-12-21 포프TV 시험에서 실제로 나온 근거 줄
+    assert vl.weak_evidence("x")
+    assert vl.weak_evidence("이 노트는 재귀가 포인터보다 어려운 이유를 작업 기억의 부담으로 설명하지만, 인지 부하 이론을 직접 다루지는 않는다.")
+    assert vl.weak_evidence("노트에 해당 문장은 없어 관련성이 약하므로 빈 목록으로 둔다.")
+    assert not vl.weak_evidence("constexpr 변수에 넣었을 때 컴파일 중에 값이 결정되지 않으면 컴파일 에러가 난다고 설명한다.")
+
+
+def test_candidate_names_fold_to_existing():
+    existing = ["분산 락", "Pipeline State Object", "프롬프트 캐싱"]
+    assert vl.canonical_term("분산 락(SET NX EX)", existing) == "분산 락"
+    assert vl.canonical_term("분산락", existing) == "분산 락"
+    assert vl.canonical_term("프롬프트캐싱 (Prompt Caching)", existing) == "프롬프트 캐싱"
+    assert vl.canonical_term("락 워치독", existing) == "락 워치독"
+    assert vl.term_key("RAID") == vl.term_key("raid")
+
+
+def test_old_candidate_keys_merge():
+    old = {
+        "분산락": {"term": "분산 락", "sources": ["a.md"], "layers": ["SNS"], "first": "2026-12-10"},
+        "분산락(setnxex)": {"term": "분산 락(SET NX EX)", "sources": ["b.md", "a.md"], "layers": ["유튜브", "SNS"], "first": "2026-12-01"},
+        "raid": {"term": "RAID", "sources": ["c.md"], "layers": ["유튜브"], "first": "2026-12-05"},
+    }
+    m = vl.merge_candidates(old)
+    assert set(m) == {"분산락", "raid"}
+    assert m["분산락"]["term"] == "분산 락(SET NX EX)"
+    assert sorted(m["분산락"]["sources"]) == ["a.md", "b.md"]
+    assert m["분산락"]["first"] == "2026-12-01"
+
+
+def test_more_self_negating_evidence_is_dropped():
+    for ev in ["이 노트는 AI 생성물과 무관하다.",
+               "흔한 모양으로 채워진다는 점을 다루는 노트가 아니므로 해당 없음.",
+               "결과물 품질을 다루나 정의와 맞닿는 주장은 본문에 없다.",
+               "타임아웃 항목만 있고 재시도나 백오프에 대한 내용은 없다.",
+               "UI 이름 사전이 있다고 적힌다. 다만 본문에 토큰 개념 설명은 없다."]:
+        assert vl.weak_evidence(ev), ev
+    assert not vl.weak_evidence("4xx는 재시도해도 같은 결과라 즉시 실패시키고 5xx만 재시도한다.")
+
+
+def test_candidates_that_became_nodes_are_pruned():
+    st = {"candidates": {
+        "분산락": {"term": "분산 락", "sources": ["a.md"], "layers": ["SNS"], "first": "2026-12-10"},
+        "rrf": {"term": "RRF", "sources": ["b.md"], "layers": ["유튜브"], "first": "2026-12-10"},
+        "raid": {"term": "RAID", "sources": ["c.md"], "layers": ["유튜브"], "first": "2026-12-10"},
+    }}
+    nodes = {"분산 락": {"title": "분산 락", "aliases": []},
+             "하이브리드 검색": {"title": "하이브리드 검색", "aliases": ["RRF"]}}
+    assert vl.prune_known(st, nodes) == 2
+    assert list(st["candidates"]) == ["raid"]
