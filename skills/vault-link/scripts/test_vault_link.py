@@ -131,3 +131,38 @@ def test_candidates_that_became_nodes_are_pruned():
              "하이브리드 검색": {"title": "하이브리드 검색", "aliases": ["RRF"]}}
     assert vl.prune_known(st, nodes) == 2
     assert list(st["candidates"]) == ["raid"]
+
+
+# 2026-12-21: 글 제목만 모은 목록 · 요약이 빈 유튜브 노트는 모델에 넘기지 않는다
+YT_EMPTY = ("---\ntitle: \"t\"\n---\n# t\n\n## 정리본\n\n_(직접 작성하거나 LLM으로 채우는 영역)_\n\n---\n\n"
+            "## 요약\n\n_(직접 작성하거나 LLM으로 채우는 영역)_\n\n---\n\n## 자막 원문\n\n" + "말 " * 500 + "\n")
+
+
+def test_skip_reading_list_kind():
+    assert vl.skip_reason("---\nkind: reading-list\n---\n# 목록\n\n글\n") == "글 목록"
+
+
+def test_skip_youtube_with_empty_summary_and_cleanup():
+    assert vl.skip_reason(YT_EMPTY) == "요약 없음"
+
+
+def test_youtube_with_summary_is_linked():
+    t = YT_EMPTY.replace("## 요약\n\n_(직접 작성하거나 LLM으로 채우는 영역)_",
+                         "## 요약\n\n- 대기열에 Sorted Set을 쓴 이유는 순번 조회와 중복 방지다.")
+    assert vl.skip_reason(t) is None
+
+
+def test_skip_link_only_list():
+    items = "\n".join(f"- 11-{i:02d} [글 제목 {i}](https://a.example/p/{i}) · [원문](https://b.example/{i})" for i in range(30))
+    assert vl.skip_reason("---\ntitle: x\n---\n# 목록\n\n설명 한 줄.\n\n" + items + "\n") == "링크 목록"
+
+
+def test_note_with_links_and_prose_is_linked():
+    items = "\n".join(f"- [[노트{i}]]: 이 노트는 캐시를 언제 비우는지와 그 까닭을 길게 설명한다" for i in range(30))
+    assert vl.skip_reason("---\ntitle: x\n---\n# 정리\n\n" + items + "\n") is None
+
+
+def test_weak_evidence_catches_self_denial_phrasings():
+    # 1차 검토에서 삭제된 근거 두 줄(4번, 142번)
+    assert vl.weak_evidence("작은 spinner가 Grid로 바뀌는 순간이 Layout Shift라는 언급은 없다.")
+    assert vl.weak_evidence("지정된 노드와 직접 연관되는 내용 없음")
