@@ -187,6 +187,54 @@ def note_material(text: str) -> str:
     return body
 
 
+# 잇지 않는 노트(2026-12-21): 글 제목만 모은 목록과 요약 · 정리본이 빈 유튜브 노트.
+# 1 · 2차 검토에서 삭제한 39줄 가운데 이 유형이 되풀이됐다. 모델을 부르기 전에 거른다.
+LIST_KINDS = ("reading-list",)
+YT_PLACEHOLDER = "_(직접 작성하거나 LLM으로 채우는 영역)_"
+LINK_ITEM_MIN = 20       # 링크 목록으로 볼 최소 항목 수
+LINK_ITEM_RATIO = 0.6    # 본문 줄 가운데 링크 항목의 비율
+LINK_ITEM_REST = 15      # 링크를 지운 뒤 남는 글자가 이보다 적으면 링크 항목
+
+
+def _section(body: str, head: str) -> str | None:
+    i = body.find(head + "\n")
+    if i == -1:
+        return None
+    rest = body[i + len(head) + 1:]
+    j = rest.find("\n## ")
+    return rest if j == -1 else rest[:j]
+
+
+def _blank(sec: str | None) -> bool:
+    if sec is None:
+        return True
+    s = sec.replace(YT_PLACEHOLDER, "")
+    s = re.sub(r"^-{3,}\s*$", "", s, flags=re.M)
+    return len(re.sub(r"\s+", "", s)) < 20
+
+
+_LINKS = re.compile(r"\[[^\]]*\]\([^)]*\)|\[\[[^\]]*\]\]|https?://\S+")
+
+
+def skip_reason(text: str) -> str | None:
+    """모델에 넘기지 않을 노트면 까닭을, 아니면 None."""
+    fm, body = split_frontmatter(text)
+    if fm_value(fm, "kind") in LIST_KINDS:
+        return "글 목록"
+    if "\n## 자막 원문" in "\n" + body:
+        head = body.split("## 자막 원문")[0]
+        if _blank(_section(head, "## 요약")) and _blank(_section(head, "## 정리본")):
+            return "요약 없음"
+    lines = [l for l in body.split(SECTION_NOTE)[0].splitlines()
+             if l.strip() and not l.lstrip().startswith(("#", ">", "|"))]
+    items = [l for l in lines if re.match(r"\s*([-*]|\d+\.)\s", l)]
+    link_items = [l for l in items if _LINKS.search(l)
+                  and len(re.sub(r"[\s\-*·|\d.:/()]", "", _LINKS.sub("", l))) < LINK_ITEM_REST]
+    if len(link_items) >= LINK_ITEM_MIN and len(link_items) >= LINK_ITEM_RATIO * len(lines):
+        return "링크 목록"
+    return None
+
+
 def layer_of(r: str) -> str:
     if r.startswith("기술지식/유튜브/"):
         return "유튜브"
@@ -270,7 +318,7 @@ def clean_line(s: str, limit: int = 140) -> str:
 
 # 모델이 근거 줄에 "직접 다루지 않는다", "관련성이 약하다"라고 쓰고도 링크를 내는 일이 있다(2026-12-21 포프TV 50개 시험,
 # 23줄 중 2줄). 근거가 스스로 연결을 부정하거나 너무 짧으면(같은 시험에서 근거가 "x"인 줄) 버린다.
-WEAK_EVIDENCE = re.compile(r"다루지(는|도)?\s*않|관련(성)?이\s*(약|없)|빈\s*목록|해당\s*(문장|내용)(은|이)\s*없|직접\s*(언급|설명)하지\s*않|무관하|해당\s*없음|본문에\s*없|(내용|설명|주장)[은는이]\s*없|노트가\s*아니")
+WEAK_EVIDENCE = re.compile(r"다루지(는|도)?\s*않|관련(성)?이\s*(약|없)|빈\s*목록|해당\s*(문장|내용)(은|이)\s*없|직접\s*(언급|설명)하지\s*않|무관하|해당\s*없음|본문에\s*없|(내용|설명|주장)[은는이]\s*없|노트가\s*아니|언급[은는이]?\s*없|연관(되는|된)?\s*(내용)?\s*(이\s*)?없")
 MIN_EVIDENCE_CHARS = 12
 
 
@@ -461,6 +509,11 @@ def pick_since(since: str, limit: int, st: dict, force: bool) -> list[Path]:
                 continue
             if not force and r in st["processed"]:
                 continue
+            try:
+                if skip_reason(p.read_text(encoding="utf-8")):
+                    continue
+            except OSError:
+                continue
             out.append(p)
     out = sorted(set(out), key=lambda p: p.stat().st_mtime)
     return out[:limit]
@@ -535,6 +588,10 @@ def run(args) -> int:
             print(f"[{i}/{len(targets)}] 건너뜀(이미 연결함, 다시 보려면 --force): {r}")
             continue
         text = note.read_text(encoding="utf-8")
+        why = skip_reason(text)
+        if why:  # 처리 기록에 넣지 않는다 → 요약이 채워진 뒤 다시 부르면 본다
+            print(f"[{i}/{len(targets)}] 건너뜀({why}): {r}")
+            continue
         print(f"[{i}/{len(targets)}] {note.stem[:60]}", end=" ... ", flush=True)
         try:
             cands = sorted(st["candidates"].values(), key=lambda c: (-len(c["sources"]), c["term"]))
