@@ -166,3 +166,19 @@ def test_weak_evidence_catches_self_denial_phrasings():
     # 1차 검토에서 삭제된 근거 두 줄(4번, 142번)
     assert vl.weak_evidence("작은 spinner가 Grid로 바뀌는 순간이 Layout Shift라는 언급은 없다.")
     assert vl.weak_evidence("지정된 노드와 직접 연관되는 내용 없음")
+
+
+def test_estudy_is_readonly_source():
+    # 2026-12-22: estudy 원본은 고치지 않고 개념 노드에만 줄을 더한다
+    assert vl.is_readonly("기술지식/외부자료/estudy/Front-End/JS/closure.md")
+    assert not vl.is_readonly("기술지식/프론트엔드/HTTP-캐시.md")
+
+
+def test_weak_evidence_catches_estudy_trial_denials():
+    # 2026-12-22 estudy Front-End 시험에서 나온 스스로 부정하는 근거
+    for ev in ["fetch 취소와 AbortController 는 이 노트에 다뤄지지 않는다.",
+               "as 캐스팅이나 타입 단언은 런타임 검사 없이 타입을 지정하는 개념을 다루는 자리가 아니다.",
+               "JSON.parse 결과를 다루는 경우와 같은 타입 검사 맥락은 노트에 없어 근거가 부족하다.",
+               "Object.create()는 새 객체를 만든다. 프로토타입은 다음 글에서 다룬다고 예고만 한다."]:
+        assert vl.weak_evidence(ev), ev
+    assert not vl.weak_evidence("never 는 모든 타입의 서브타입이라 아무 타입에나 할당되지만 never 에는 어떤 것도 할당할 수 없다고 적는다.")

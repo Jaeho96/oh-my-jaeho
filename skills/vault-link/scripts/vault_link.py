@@ -55,6 +55,13 @@ SCAN_PREFIXES = [p for p in os.environ.get("VAULT_LINK_SCAN", ":".join([
     "루퍼스/",
 ])).split(":") if p]
 SKIP_PREFIXES = ["루퍼스/개념/", "기술지식/외부자료/"]
+# 원본을 고치지 않는 폴더(2026-12-22): 경로를 직접 주면 모델이 읽고 개념 노드에만 줄을 더한다.
+# 노트 끝에 "연결된 개념"을 달지 않는다. --since 는 SKIP_PREFIXES 로 계속 건너뛴다.
+READONLY_PREFIXES = ["기술지식/외부자료/estudy/"]
+
+
+def is_readonly(r: str) -> bool:
+    return any(r.startswith(p) for p in READONLY_PREFIXES)
 
 STATE_FILE = GRAPH / "기술지식" / ".vault-link-state.json"
 CANDIDATES_MD = GRAPH / "기술지식" / "_노드 후보.md"
@@ -318,7 +325,7 @@ def clean_line(s: str, limit: int = 140) -> str:
 
 # 모델이 근거 줄에 "직접 다루지 않는다", "관련성이 약하다"라고 쓰고도 링크를 내는 일이 있다(2026-12-21 포프TV 50개 시험,
 # 23줄 중 2줄). 근거가 스스로 연결을 부정하거나 너무 짧으면(같은 시험에서 근거가 "x"인 줄) 버린다.
-WEAK_EVIDENCE = re.compile(r"다루지(는|도)?\s*않|관련(성)?이\s*(약|없)|빈\s*목록|해당\s*(문장|내용)(은|이)\s*없|직접\s*(언급|설명)하지\s*않|무관하|해당\s*없음|본문에\s*없|(내용|설명|주장)[은는이]\s*없|노트가\s*아니|언급[은는이]?\s*없|연관(되는|된)?\s*(내용)?\s*(이\s*)?없")
+WEAK_EVIDENCE = re.compile(r"다루지(는|도)?\s*않|관련(성)?이\s*(약|없)|빈\s*목록|해당\s*(문장|내용)(은|이)\s*없|직접\s*(언급|설명)하지\s*않|무관하|해당\s*없음|본문에\s*없|(내용|설명|주장)[은는이]\s*없|노트가\s*아니|언급[은는이]?\s*없|연관(되는|된)?\s*(내용)?\s*(이\s*)?없|다뤄지지\s*않|자리가\s*아니|노트에(는)?\s*없|근거가\s*부족|예고만")
 MIN_EVIDENCE_CHARS = 12
 
 
@@ -581,7 +588,7 @@ def run(args) -> int:
         if not note.is_file():
             print(f"[{i}/{len(targets)}] 건너뜀(없음): {r}")
             continue
-        if any(r.startswith(s) for s in SKIP_PREFIXES) or note.stem in nodes:
+        if (any(r.startswith(s) for s in SKIP_PREFIXES) and not is_readonly(r)) or note.stem in nodes:
             print(f"[{i}/{len(targets)}] 건너뜀(대상 아님): {r}")
             continue
         if not args.force and r in st["processed"]:
@@ -616,7 +623,8 @@ def run(args) -> int:
             if new is not None:
                 write_atomic(npath, bump_updated(new))
         if links:
-            write_atomic(note, add_note_section(text, links))
+            if not is_readonly(r):
+                write_atomic(note, add_note_section(text, links))
             linked += 1
         today = dt.date.today().isoformat()
         for t in terms:
