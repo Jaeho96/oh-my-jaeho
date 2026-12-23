@@ -21,7 +21,7 @@ import os
 import sys
 
 FILES = ("writing.md", "verification.md", "review-routing.md", "vocabulary.md", "browser.md", "pull-request.md",
-         "troubleshooting-log.md", "korean-style.md", "korean-style-toss.md")
+         "open-models.md", "troubleshooting-log.md", "korean-style.md", "korean-style-toss.md")
 MAX_BYTES = int(os.environ.get("KOREAN_STYLE_MAX_BYTES", "60000"))
 HEAD = ("아래는 사용자가 정한 공통 작업 규칙과 한국어 문체 지침이다. Claude Code 와 같은 규칙이다. 모든 작업에서 따른다.\n"
         "규칙끼리 서로를 파일 이름(verification.md 등)으로 가리킨다. 각 규칙 앞의 [rules/…] 줄이 그 이름이다.\n\n")

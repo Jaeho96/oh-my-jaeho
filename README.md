@@ -41,7 +41,7 @@ docs/                       설계 메모·로드맵
 | 스킬 | `work-report` | 업무 현황판 기반 일보·주보와 놓친 일 점검 — **v0 뼈대**(실동작 본은 아직 로컬 비공개, 배포 목록에 없음) |
 | 규칙 | `vocabulary` · `verification` · `troubleshooting-log` · `writing` | 금지 단어, 작업 원칙과 완료 기준, 문제 해결 기록, 두괄식 쓰기 |
 | 규칙 | `korean-style` · `korean-style-toss` | 사람이 쓴 것처럼 읽히는 한국어 문체(빈 동사, 번역 투, 빈말, 확인한 만큼만 쓰기 등)와 토스 테크니컬 라이팅 가이드 예문. Codex 에는 다른 규칙과 함께 훅으로 넣는다 |
-| 규칙 | `review-routing` · `pull-request` · `browser` | 독립 리뷰가 필요한지 정하는 기준, 내 계정으로 여는 PR 본문 양식, 브라우저 작업(로그인 계정 확인, 프로필 하나에 세션 하나, 탭 묶음 닫기) |
+| 규칙 | `review-routing` · `pull-request` · `browser` · `open-models` | 독립 리뷰가 필요한지 정하는 기준, 내 계정으로 여는 PR 본문 양식, 브라우저 작업(로그인 계정 확인, 프로필 하나에 세션 하나, 탭 묶음 닫기), 오픈소스 모델을 쓰기 전에 더 나은 무료 모델이 있는지 보기 |
 | 파일 | `statusline/statusline.py` | Claude Code 상태줄 (`~/.claude/statusline.py`로 연결) |
 | 파일 | `hooks/korean_style_context.py` | Codex 세션과 하위 에이전트가 시작할 때 `rules/` 의 공통 규칙 전부(문체 · 검증 · 리뷰 판정 · 브라우저 등)를 넣는 훅 (`tools/korean_style_hooks.py` 로 등록) |
 | 파일 | `hooks/korean_style_guard.py` | 작업 끝(Stop)에 답 · .md 파일 · 커밋 메시지에서 한글에 붙은 굵게, 줄표, 쓰지 않는 단어, 부분을 뜻하는 "절", 손으로 쓴 한글 이스케이프, 커밋의 Claude 표기, 답에서 제목 없이 쓴 PR · 이슈 번호와 세션 ID(`저장소 PR #번호(제목)` · `AX-번호(제목)` · `w번호:p번호(맡은 일)` 꼴이 아닌 것)를 찾아 한 번 되돌리는 훅 (Claude · Codex 공용) |
