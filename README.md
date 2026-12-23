@@ -22,6 +22,7 @@ hooks/                      훅 스크립트 (config.toml 의 [[files]] 로 ~/.c
 tools/sync.py               배포 도구 (Python 3.11+, 추가 설치 없음)
 tools/check_public.py       공개 전 검사 (개인·회사 정보, 토큰, 절대 경로)
 tools/claude_restart_all.py herdr pane에 떠 있는 Claude Code 세션을 같은 대화로 한꺼번에 다시 띄운다
+tools/worktree_check.py     남은 git 워크트리를 모아 지워도 되는지 근거를 보여 준다 (읽기 전용, 지우지 않음)
 docs/                       설계 메모·로드맵
 ```
 
